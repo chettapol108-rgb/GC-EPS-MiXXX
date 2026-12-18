@@ -1,4 +1,15 @@
 # GC-Order-Adjustment
+
+## EPS Adjustment A1
+
+Open `OrderAdjustment-A1.jsx` in Illustrator for the **Scan** and **Start [ Mix ]** variant. Use this copy only with templates where every job has a TextFrame named with a trailing `-A1` or `_A1` (case insensitive, outside CutLine). Its center determines the slot, including the left and top edges and excluding the right and bottom edges. Other text alone leaves a slot empty. Mix clears editable artwork in empty slots. Check Scan before mixing older files.
+
+The nearest N-number group owns the text, falling back to the immediate group or the individual anchor. The first matching anchor in document text order represents repeated anchors with the same prefix in an N group. Separate jobs sharing a slot or anchors outside the grid stop the run. Mix also rejects multiple jobs inside one outer wrapper and inaccessible job roots.
+
+OID candidates are trimmed alphanumeric strings of 14–19 characters with at least one digit in the same group, excluding BC fields. If none qualify, matching N-number BC fields can supply a Libre Barcode 128 Text Regular value. Missing or conflicting IDs leave the slot occupied.
+
+Import UTF-8 `Order Adjustment logs/<run ID>-oid.jsonl` as one record per occupied slot. Filter `stage` to `source` for input or `verified_output` for reopened results. Use `run_id`, `stage`, `eps_path`, and `slot` together as the key. Store `oid` as nullable text and retain `oid_status`. No database connection is required. Runs with no occupied slots produce no mapping file.
+
 when orders have to updated. In case like changing text/cancel. 
 
 ## Illustrator Order Adjustment

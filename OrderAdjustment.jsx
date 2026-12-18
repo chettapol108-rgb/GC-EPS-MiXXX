@@ -1,9 +1,11 @@
 ﻿#target illustrator
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
+    projectName: "EPS Adjustment",
     version: "0.1.1",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,
+    // ค่าความคลาดเคลื่อน (หน่วย pt)
     tolerancePt: 0.1,
     rowTolerancePt: 1
 };
@@ -11,7 +13,7 @@ var GC_CONFIG = {
 (function () {
     var cfg = GC_CONFIG, 
         tol = cfg.tolerancePt;
-    var dialog = new Window("dialog", "Order Adjustment " + cfg.version);
+    var dialog = new Window("dialog", cfg.projectName + " v" + cfg.version);
     // สร้างช่องเลือกโฟลเดอร์พร้อมปุ่ม Browse สำหรับหน้าต่าง ScriptUI
     function folderRow(label) {
         var row = dialog.add("group");
@@ -27,8 +29,8 @@ var GC_CONFIG = {
     var source = folderRow("Source EPS"), output = folderRow("Destination");
     var buttons = dialog.add("group");
     buttons.add("button", undefined, "Scan").onClick = function () { run(3); };
-    buttons.add("button", undefined, "Create EPS").onClick = function () { run(1); };
-    buttons.add("button", undefined, "Cancel", {name:"cancel"}).onClick = function () { dialog.close(0); };
+    buttons.add("button", undefined, "Start [ Mix ]").onClick = function () { run(1); };
+    buttons.add("button", undefined, "Close", {name:"cancel"}).onClick = function () { dialog.close(0); };
     // หยุดการทำงานและส่งรายละเอียดข้อผิดพลาดไปยังส่วนบันทึก log
     function fail(message) { throw new Error(message); }
     // เตรียมโฟลเดอร์ย่อยสำหรับเก็บผลลัพธ์หรือไฟล์ log
