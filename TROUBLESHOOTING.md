@@ -60,3 +60,35 @@
 - หลักฐานว่าวิธีแก้ได้ผล: วิธีทดสอบ, ผลที่ได้, ไฟล์รายงานหรือ log ถ้ามี; ถ้ายังไม่ทดสอบให้ระบุตรง ๆ
 - ขอบเขตที่ยืนยันและข้อจำกัด: ระบุเงื่อนไขที่ยังไม่ได้ทดสอบ
 - งานค้าง / ลิงก์ที่เกี่ยวข้อง: เชื่อม changelog และงานส่งต่อเมื่อมี
+
+## ISSUE-A1-PACK — ผลลัพธ์แรก 7/8 แต่งาน 3 ชิ้นยังอยู่ไฟล์ที่สอง
+
+- เพิ่มเติม 0.1.7: ต้นทางใน donor ที่เปิดอยู่เดิมยังเห็นงานเพราะ duplicate อย่างเดียว ไม่ใช่หลักฐานว่าผลลัพธ์มีงานซ้ำ; เปลี่ยน transfer ให้ remove ต้นทางหลัง duplicate/translate ครบทุก object ตามคำขอ ผ่าน V8 mock76 checks ยังรอ Illustrator; ต้นฉบับบนดิสก์คงเดิมเพราะปิดไม่ save
+
+- เพิ่มเติม 0.1.5: ผู้ใช้ต้องการปิดช่อง1ที่ถูกส่งออกด้วย จึงเพิ่ม compactRetained ให้ขยับงานเดิมมาช่องต้นก่อนรับ incoming; BG ไม่ขยับตาม ผ่าน mock รวม68 checks ทั้ง local chained/ข้ามแถว/partial donor/OID/BG แต่ยังรอยืนยัน Illustrator
+
+- สถานะ: รอยืนยันผลใน Illustrator สำหรับวิธีแก้ 0.1.4
+- หลักฐานจริง: Master/debug run 1797670637468 ของผู้ใช้ มีงาน 10 ชิ้นจาก input 2+1+1+3+3, capacity8 ทุกไฟล์; output 09 มี7 และ10 มี3 ทั้งคู่ verify ผ่าน
+- สาเหตุยืนยันจากโค้ด: sort เลือก 09/10 ที่มี3ชิ้นเป็น keep แล้วเริ่ม donor=keep จึงห้ามนำงานใน10มาเติม09; verification ตรวจตามแผนจึงไม่พบว่าแผนเหลือช่องโดยไม่จำเป็น
+- วิธีแก้: planConsolidation ตามลำดับ full path เติมทีละชิ้นจากไฟล์ถัดไป รวมงานจากไฟล์ที่จะเป็น output ภายหลังได้ และ clear ชิ้นที่ถูกส่งไปแล้วจากสำเนานั้นก่อนเติม/บันทึก
+- แนวทางเดิมที่ไม่ตอบโจทย์: กันงานในทุก keep sheet ไว้เพื่อย้ายน้อย ทำให้ 7+3 แม้จัดเป็น8+2ได้; ไม่ใช้กฎนี้ต่อ
+- หลักฐานตรวจ: V8 mock 61 checks รวม exact regression8+2, identity conservation, partial donor cleanup/OID, zero jobs และ empty first template; ยังไม่ได้รัน EPS จริงใน Illustrator ด้วย0.1.4
+- จุดเข้า: planConsolidation, outputPlan.retained/moves ใน run; tests/a1-dev-tests.js; รายละเอียด CHANGELOG.md/HANDOFF.md
+
+## ISSUE-A1-LOG — ค้างแล้วไม่ทราบขั้นตอน
+
+- สถานะ: รอยืนยันผล; ยังไม่ได้วินิจฉัยสาเหตุค้างใน Illustrator
+- อาการ: ผู้ใช้รายงานค้างและ log เดิมไม่บอก START/PASS ของแต่ละขั้น
+- สาเหตุที่ยืนยันได้เฉพาะช่องว่างการวินิจฉัย: log เดิมไม่ครอบ app.open, inspect, saveAs และ verification
+- วิธีแก้การบันทึก: A1 DEV 0.1.3 ใช้ stage/trace ก่อนและหลังงาน; ทุกบรรทัดมีเวลาไทยและปิด log ทันที; error ระบุ current step/file; debug/master ใน logs/ ตามชื่อที่กำหนด
+- หลักฐาน: V8 mock 40 checks รวม START ก่อน action, FAIL เมื่อเปิดไฟล์ล้มเหลว, exact paths, save/reopen/verify และ restore app; ยังไม่ได้ยืนยันกับ Illustrator จริง
+- วิธีอ่าน: ดู START สุดท้ายที่ไม่มี PASS/FAIL ชื่อขั้นเดียวกัน; หาก Illustrator บล็อกจะไม่มี heartbeat ระหว่าง call นั้น ไม่ถือว่าเพิ่ม log แล้วแก้อาการค้างสำเร็จ
+
+## ISSUE-A1-BG — A1 ว่างถูกนับเป็นงาน และ BG ถูกล้าง/ย้ายตาม artwork
+
+- สถานะ: รอยืนยันผลใน Illustrator
+- เงื่อนไข/อาการ: A1 มี object แต่ contents ว่าง; template L007/L002 มี BG รายช่อง
+- สาเหตุที่ยืนยันจากโค้ด: identify เดิมตั้ง used=true โดยไม่ตรวจ content และ inspect รวบรวม BG เป็น artwork ทั่วไป
+- วิธีแก้ใน OrderAdjustment-A1-DEV.jsx: จำกัด Name/N/matching A1 content; backgrounds แยก BG ปลายทาง; finalizeBackgrounds ลบ L007 หลังเติมงานเสร็จ; ตรวจ template ก่อนสร้างผลลัพธ์
+- แนวทางที่ลอง: cscript รันไม่ได้ (Loading your settings failed: Access is denied); ใช้ V8 runtime ของเครื่องมือรันชุด mock เดียวกันแทน
+- หลักฐาน: tests/a1-dev-tests.js ผ่าน 20 checks ใน V8; ยังไม่ยืนยัน EPS จริงและ hidden child ใน Illustrator รายละเอียดใช้/ข้อจำกัดใน README.md และ CHANGELOG.md

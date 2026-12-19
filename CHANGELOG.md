@@ -2,6 +2,58 @@
 
 บันทึกทุกชุดการเปลี่ยนแปลง โดยเรียงรายการล่าสุดไว้ก่อน รายการก่อนเริ่มเอกสารนี้ยังไม่ได้รวบรวมย้อนหลัง
 
+## 2026-12-19 — A1 DEV 0.1.8 เพิ่มสถานะและ Frame Data
+
+- เพิ่ม Status ใน ScriptUI สำหรับ W × H หน่วย cm, จำนวนชิ้นที่อยู่ใน Mix เทียบกับยอดทั้งรอบ และชื่อ EPS ที่กำลังทำงานพร้อมจำนวนงาน/ช่อง
+- Mix เขียน `Frame Data.jsonl` ข้าง EPS ผลลัพธ์ ระบุ full path, พิกัดและสถานะรายช่องก่อนเติมและหลังเปิดกลับมาตรวจ พร้อมอัปเดตจำนวนช่องว่างหลัง transfer สำเร็จทุกครั้ง
+- ใช้สถานะและพิกัดในหน่วยความจำเพื่อเช็กช่องถัดไปโดยตรง ส่วนไฟล์ใช้ติดตามผล
+- ไฟล์ที่เกี่ยวข้องคือ OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md และ version-history.txt
+- ผ่าน V8 mock 81 checks รวม Mix หลายไฟล์ สถานะ donor พิกัดและตัวนับใน Frame Data และ Scan ไม่สร้าง Frame Data ยังรอตรวจหน้าต่างและวัดเวลาบน Illustrator จริง
+
+## 2026-12-19 — A1 DEV 0.1.7: ลบต้นทางใน donor หลังส่งงานสำเร็จ
+
+- transfer เดิมคง object ใน donor ที่เปิดอยู่ แม้แผนจะล้างจากผลลัพธ์ถัดไป; ปรับให้ duplicate/translate ครบทั้งชิ้นก่อน remove originals และตั้ง donor slot ว่างตามคำขอ ใช้ semantics แบบ cut โดยไม่ใช้ clipboard
+- บันทึก REMOVE_SOURCE_OBJECT; เก็บ info สำหรับรายงาน OID; donor ยังคงปิดแบบไม่ save ต้นฉบับบนดิสก์ไม่เปลี่ยน และแผนยังล้างชิ้น consumed จาก output ถัดไป
+- ไฟล์: OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, version-history.txt, TROUBLESHOOTING.md
+- ผ่าน V8 mock 76 checks รวม successful source removal/destination retained และ copy ล้มเหลวกลางชิ้นแล้วต้นทางยังครบ; ยังไม่ได้ทดสอบ Illustrator จริง
+
+## 2026-12-19 — A1 DEV 0.1.6: Fit Artboard หลังเปิด EPS
+
+- read เปิด/ลงทะเบียนเอกสารแล้ว activate และ executeMenuCommand("fitin") ทุกครั้ง รวม Scan/target/donor/verify; ไม่คืนค่า zoom/view ตามคำขอ
+- FIT_ARTBOARD ใช้ stage logger; หากเกิด error เอกสารอยู่ในรายการ cleanup แล้ว
+- ไฟล์: OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, version-history.txt
+- ผ่าน V8 mock 71 checks รวมจำนวนคำสั่ง fit ต่อการเปิด, ไม่มีคำสั่งคืน view และ fit log; ยังไม่ได้ยืนยันภาพใน Illustrator จริง
+
+## 2026-12-19 — A1 DEV 0.1.5: เลื่อนงานคงเหลือมาปิดช่องต้นแผ่น
+
+- เพิ่ม compactRetained หลังล้างชิ้นที่ส่งไปแล้ว: ย้าย artwork รายช่องทั้งหมดในไฟล์เดียวกันให้เรียงจากช่อง1 รักษาลำดับเดิม แล้วเติม incoming ต่อท้าย; items/info/used อัปเดตตามตำแหน่งใหม่
+- BG ปลายทางอยู่ที่เดิมและ finalize ตาม occupied หลัง compact; เพิ่ม COMPACT_RETAINED/COMPACT_SLOT ลง log
+- ไฟล์: OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, version-history.txt, TROUBLESHOOTING.md
+- ผ่าน V8 mock 68 checks รวม partial donor output เลื่อนงานช่อง2เข้าช่อง1, chained moves/ข้ามแถว, OID และ BG หลังเลื่อน; ยังไม่ได้ทดสอบ Illustrator จริง
+
+## 2026-12-19 — A1 DEV 0.1.4: เติมไฟล์แรกจากไฟล์ถัดไปทีละชิ้น
+
+- หลักฐานจาก run 1797670637468: 5 inputs มีงาน 2+1+1+3+3; เดิมเลือกแผ่น 3 ชิ้นสองใบเป็นปลายทางและเริ่ม donor หลัง keep จึงได้ 7+3 โดย verification ผ่านตามแผนเดิม
+- เปลี่ยนเป็น planConsolidation ตาม full path: เริ่มไฟล์แรก เติมจากไฟล์ถัดไปจนเต็ม แล้วใช้ไฟล์ที่ยังมีงานเหลือเป็น output ถัดไป; ล้างชิ้นที่ส่งออกไปแล้วจากสำเนาของ donor ที่ถูกเลือกเป็น target ภายหลัง
+- บันทึก OUTPUT_PLAN และ REMOVE_ALREADY_MOVED; ไม่แตะต้นฉบับ; BG finalize และ verification ใช้สถานะหลังการจัดแผนใหม่
+- ไฟล์: OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, version-history.txt, TROUBLESHOOTING.md
+- ตรวจ V8 mock ผ่าน 61 checks รวม regression 8+2, piece conservation, partial donor, empty first input และ Mix สองผลลัพธ์พร้อม OID; ยังไม่ได้รัน Illustrator จริงสำหรับ 0.1.4 (ISSUE-A1-PACK)
+
+## 2026-12-19 — A1 DEV 0.1.3: progress logs
+
+- เปลี่ยนผลลัพธ์เป็น EPS-MiXXX-<run id> และ logs/MiXXX<run id>-debug.txt กับ MiXXX<run id>-Master log.txt; OID อยู่ Master แทน JSONL แยก
+- ทุกบรรทัดใช้ [YYYY-MM-DD HH:mm:ss] เวลาไทยคงที่ GMT+7; header ทั้งคู่มี version/run/mode/folders
+- เพิ่ม START/PASS/FAIL/elapsed ก่อน–หลัง discover/open/inspect/clear/transfer/BG/save/verify/close พร้อมรายละเอียดชั้นใน debug และ error current step/file; ปิด log ทุกครั้งก่อนเรียกงานถัดไป และ cleanup ก่อนแสดง alert
+- ไฟล์: OrderAdjustment-A1-DEV.jsx, tests/a1-dev-tests.js, README.md, version-history.txt, HANDOFF.md, TROUBLESHOOTING.md
+- ตรวจ V8 mock ผ่าน 40 checks รวม Mix/save/reopen coordinator, exact paths/two logs, timestamp rollover, flush-before-action, error และ cleanup; ยังไม่ได้ทดสอบ Illustrator จริง และไม่ได้ยืนยันสาเหตุอาการค้าง
+
+## 2026-12-19 — A1 DEV 0.1.2: content และ BG L007/L002
+
+- ปรับ OrderAdjustment-A1-DEV.jsx ให้ตรวจ content ของ A1 ชื่อตรง N group เฉพาะ Name; BG รายช่องใช้ของปลายทาง ไม่ล้างหรือคัดลอกกับงาน ลบ L007 เฉพาะช่องว่างหลังเติมเสร็จ
+- ตรวจคู่ BG -BG/-B, sibling/stacking, groups, locked/hidden, profile และผลหลัง reopen; Scan preflight artwork ด้วย; คงไฟล์หลักและการ rename ของผู้ใช้
+- เอกสาร README.md, version-history.txt, HANDOFF.md, TROUBLESHOOTING.md; เพิ่ม tests/a1-dev-tests.js
+- V8 ผ่าน mock 20 checks: content, Name, matching group, generic path, BG preservation/final fill และ invalid templates; cscript ใช้ไม่ได้เพราะ settings access denied; ยังไม่ได้ทดสอบ Illustrator จริง (ISSUE-A1-BG)
+
 ## 2026-12-18 — เพิ่มสำเนา EPS Adjustment A1
 
 - เพิ่ม OrderAdjustment-A1.jsx เพื่อระบุช่องด้วยจุดกลาง -A1/_A1 และติดตาม OID จากข้อความหรือ Barcode ในรายงานและ JSONL แยก source กับ verified_output โดยรักษาไฟล์หลัก

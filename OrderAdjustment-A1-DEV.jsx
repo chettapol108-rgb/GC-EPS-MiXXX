@@ -2,7 +2,7 @@
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
     projectName: "EPS Adjustment A1",
-    version: "0.1.1",
+    version: "0.1.8",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,
     // ค่าความคลาดเคลื่อน (หน่วย pt)
@@ -31,6 +31,13 @@ var GC_CONFIG = {
     buttons.add("button", undefined, "Scan").onClick = function () { run(3); };
     buttons.add("button", undefined, "Start [ Mix ]").onClick = function () { run(1); };
     buttons.add("button", undefined, "Close", {name:"cancel"}).onClick = function () { dialog.close(0); };
+    var status = dialog.add("panel", undefined, "Status");
+    status.alignment = "fill";
+    status.alignChildren = "left";
+    var progressText = status.add("statictext", undefined, "Frame W x H: - cm | Mix: 0 / -");
+    var fileText = status.add("statictext", undefined, "Ready", {truncate:"middle"});
+    fileText.characters = 68;
+    progressText.characters = 68;
     // หยุดการทำงานและส่งรายละเอียดข้อผิดพลาดไปยังส่วนบันทึก log
     function fail(message) { throw new Error(message); }
     // เตรียมโฟลเดอร์ย่อยสำหรับเก็บผลลัพธ์หรือไฟล์ log
@@ -57,11 +64,46 @@ var GC_CONFIG = {
         for (var i=0;i<parts.length-1;i++) parent=childFolder(parent,parts[i]);
         return new File(parent.fullName+"/"+parts[parts.length-1]);
     }
-    // เขียนข้อความต่อท้าย log แบบ UTF-8 และปิดไฟล์หลังเขียนทุกครั้ง
+    var activeDebug=null, activeReport=null, currentStep="", currentFile="";
+    function pad(n) {return n<10?"0"+n:String(n);}
+    // Fixed Bangkok time, independent of the workstation timezone.
+    function timestamp(date) {
+        var d=new Date(date.getTime()+7*60*60*1000);
+        return "["+d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())+
+            " "+pad(d.getUTCHours())+":"+pad(d.getUTCMinutes())+":"+pad(d.getUTCSeconds())+"] ";
+    }
+    function trace(state,name,detail,master) {
+        var line=state+" | "+name+(detail?" | "+detail:"");
+        if (activeDebug) log(activeDebug,line);
+        if (master && activeReport) log(activeReport,line);
+    }
+    function stage(name,detail,action,master) {
+        var previous=currentStep, tick=new Date().getTime();
+        currentStep=name+(detail?" | "+detail:"");
+        trace("START",name,detail,master);
+        try {
+            var result=action();
+            trace("PASS",name,(detail?detail+" | ":"")+"Elapsed="+seconds(tick),master);
+            currentStep=previous;
+            return result;
+        } catch (e) {
+            try {trace("FAIL",name,(detail?detail+" | ":"")+e.message+" | Elapsed="+seconds(tick),true);} catch (ignored) {}
+            throw e;
+        }
+    }
+    // Each line is flushed by closing the file before the next Illustrator call.
     function log(file, line) {
+        var lines=String(line).split(/\r\n|\r|\n/), prefix=timestamp(new Date()), rows=[];
+        for (var i=0;i<lines.length;i++) if (lines[i]) rows.push(prefix+lines[i]);
+        writeLines(file,rows);
+    }
+    function writeLines(file,rows) {
         file.encoding = "UTF-8";
         if (!file.open("a")) fail("Cannot open " + file.fsName);
-        try { if (!file.writeln(line)) fail("Cannot write " + file.fsName); }
+        try {
+            for (var i=0;i<rows.length;i++)
+                if (!file.writeln(rows[i])) fail("Cannot write " + file.fsName);
+        }
         finally { file.close(); }
     }
     // แปลงเวลาที่ผ่านไปเป็นวินาที โดยแสดงทศนิยมสองตำแหน่ง
@@ -176,36 +218,47 @@ var GC_CONFIG = {
             return value?{status:"barcode",oid:value}:{status:"missing"};
         } catch (e) {return {status:"read_or_barcode_error"};}
     }
-    // ใช้กลุ่ม N ที่ใกล้ที่สุด หรือกลุ่มแม่โดยตรง หรือ A1 เดี่ยว
+    // ใช้กลุ่ม N ที่ใกล้ที่สุดภายใน Name เท่านั้น
     function workGroup(tf) {
-        var nearest=null;
-        for (var p=tf.parent;p && p.typename==="GroupItem";p=p.parent) {
-            if (!nearest) nearest=p;
+        for (var p=tf.parent;p && p.typename!=="Layer";p=p.parent) {
             if (/^N[0-9]+$/.test(p.name)) return p;
         }
-        return nearest || tf;
+        return null;
+    }
+    function nameLayer(parent) {
+        for (var i=0;i<parent.layers.length;i++) {
+            var layer=parent.layers[i];
+            if (layer.name==="Name") return layer;
+            var found=nameLayer(layer);
+            if (found) return found;
+        }
+        return null;
+    }
+    function inside(item,container) {
+        for (var p=item;p && p.typename!=="Document";p=p.parent)
+            if (p===container) return true;
+        return false;
     }
     function identify(doc,slots) {
-        var works=[], i, j, tf, group, work;
+        var works=[], i, j, tf, group, work, container=nameLayer(doc);
+        if (!container) fail("Missing Name layer");
         for (i=0;i<doc.textFrames.length;i++) {
             tf=doc.textFrames[i];
-            if (onCut(tf)) continue;
+            if (!inside(tf,container)) continue;
             group=workGroup(tf);
+            if (!group) continue;
             for (j=0;j<works.length && works[j].group!==group;j++) {}
             if (j===works.length) works.push({group:group,texts:[],anchor:null});
             work=works[j];
             work.texts.push(tf);
-            if (/[-_]A1$/i.test(tf.name)) {
-                if (work.anchor && (!/^N[0-9]+$/.test(group.name) ||
-                    tf.name.slice(0,-3).toUpperCase()!==work.anchor.name.slice(0,-3).toUpperCase()))
-                    fail("Ambiguous A1 anchors in group: "+group.name);
-                if (!work.anchor) work.anchor=tf;
-            }
+            if (/[-_]A1$/i.test(tf.name) &&
+                tf.name.slice(0,-3).toUpperCase()===group.name && !work.anchor) work.anchor=tf;
         }
         var roots=[];
         for (i=0;i<works.length;i++) {
             work=works[i];
             if (!work.anchor) continue;
+            trace("START","MAP_A1","Group="+work.group.name+" | Anchor="+work.anchor.name,false);
             var b=work.anchor.geometricBounds, index=-1;
             for (j=0;j<4;j++) if (typeof b[j]!=="number" || !isFinite(b[j])) fail("Invalid A1 bounds");
             var x=(b[0]+b[2])/2, y=(b[1]+b[3])/2;
@@ -217,35 +270,111 @@ var GC_CONFIG = {
                 }
             }
             if (index<0) fail("A1 outside slots: "+work.anchor.name);
-            if (slots[index].used) fail("Multiple A1 groups in slot #"+(index+1));
-            slots[index].used=true;
-            slots[index].info=resolveOID(work);
+            if (slots[index].anchorGroup) fail("Multiple A1 groups in slot #"+(index+1));
+            slots[index].anchorGroup=work.group;
+            slots[index].used=work.anchor.contents.replace(/^\s+|\s+$/g,"").length>0;
+            if (slots[index].used) slots[index].info=stage("RESOLVE_OID","Group="+work.group.name,function(){return resolveOID(work);},false);
+            trace("PASS","MAP_A1","Group="+work.group.name+" | Slot="+(index+1)+" | Occupied="+slots[index].used,false);
             var root=work.group;
             while (root.parent.typename==="GroupItem") root=root.parent;
             roots.push({item:root,index:index,group:work.group});
         }
         return roots;
     }
-    // JSON Lines สำหรับนำเข้าฐานข้อมูล หนึ่งรายการต่อช่องที่มีงาน
+    // String escaping helper retained for compatibility.
     function quote(s) {
         return '"'+String(s).replace(/["\\\x00-\x1f]/g,function(c){
             return "\\u"+("0000"+c.charCodeAt(0).toString(16)).slice(-4);
         })+'"';
     }
-    function record(file,report,id,stage,eps,slots) {
-        var rows=[], lines=[];
+    function recordFrames(file,event,result,slots,occupied,slotIndex) {
+        var line='{"event":'+quote(event)+',"output":'+quote(result.fsName)+
+            ',"occupied":'+occupied+',"empty":'+(slots.length-occupied)+',"capacity":'+slots.length;
+        if (event==="layout" || event==="verified") {
+            var frames=[];
+            for (var i=0;i<slots.length;i++)
+                frames.push('{"slot":'+(i+1)+',"boundsPt":['+slots[i].b.join(",")+'],"used":'+slots[i].used+'}');
+            line+=',"frames":['+frames.join(",")+']';
+        } else if (event==="filled") {
+            line+=',"slot":'+(slotIndex+1)+',"used":true';
+        }
+        var previous=currentStep;
+        currentStep="WRITE_FRAME_DATA | "+result.fsName;
+        writeLines(file,[line+'}']);
+        currentStep=previous;
+    }
+    function record(report,id,phase,eps,slots) {
+        var lines=[];
         for (var i=0;i<slots.length;i++) if (slots[i].used) {
             var info=slots[i].info;
             lines.push("  #"+(i+1)+" OID="+(info.oid || "-")+" ("+info.status+")");
-            rows.push('{"run_id":'+quote(id)+',"stage":'+quote(stage)+',"eps_path":'+quote(eps.fsName)+
-                ',"slot":'+(i+1)+',"oid":'+(info.oid?quote(info.oid):"null")+',"oid_status":'+quote(info.status)+'}');
         }
-        if (rows.length) {
-            log(file,rows.join("\n"));
-            log(report,stage+" "+eps.fsName+"\n"+lines.join("\n"));
+        if (lines.length) {
+            log(report,phase+" | Run="+id+" | "+eps.fsName+"\n"+lines.join("\n"));
         }
     }
+    // These two background layers belong to the destination template, never a donor.
+    function backgroundKind(layer) {
+        if (/^L007-BG?$/i.test(layer.name)) return 7;
+        if (/^L002-BG?$/i.test(layer.name)) return 2;
+        return 0;
+    }
+    function editable(item) {
+        for (var p=item;p && p.typename!=="Document";p=p.parent)
+            if (p.locked || (p.typename==="Layer" ? !p.visible : p.hidden)) return false;
+        return true;
+    }
+    function backgrounds(doc,slots,requireFull) {
+        var upper=null, lower=null;
+        function find(parent) {
+            for (var i=0;i<parent.layers.length;i++) {
+                var l=parent.layers[i], kind=backgroundKind(l);
+                if (kind===7) {if (upper) fail("Duplicate L007 background layer"); upper=l;}
+                if (kind===2) {if (lower) fail("Duplicate L002 background layer"); lower=l;}
+                find(l);
+            }
+        }
+        find(doc);
+        slots.backgroundMode=upper || lower ? "L007/L002" : "ordinary";
+        if (!upper && !lower) return;
+        if (!upper || !lower) fail("Both L007-BG and L002-BG layers are required (also accepts -B)");
+        if (upper.parent!==lower.parent) fail("Background layers must share the same parent");
+        var seenUpper=false;
+        for (var order=0;order<upper.parent.layers.length;order++) {
+            if (upper.parent.layers[order]===upper) seenUpper=true;
+            if (upper.parent.layers[order]===lower && !seenUpper)
+                fail("Place L007 background above L002 background");
+        }
+        function map(layer,key) {
+            for (var i=0;i<layer.pageItems.length;i++) {
+                var item=layer.pageItems[i];
+                if (item.parent!==layer) continue;
+                if (item.typename!=="GroupItem") fail("Background must contain one Group per slot: "+layer.name);
+                var index=owner(clippedBounds(item),slots);
+                if (index<0) fail("Background group outside or crossing slots: "+layer.name);
+                if (slots[index][key]) fail("Multiple background groups in slot #"+(index+1));
+                if (!editable(item)) fail("Locked or hidden background: "+layer.name+" #"+(index+1));
+                slots[index][key]=item;
+            }
+            if (layer.layers.length) fail("Place per-slot groups directly in "+layer.name);
+        }
+        map(upper,"upperBG"); map(lower,"lowerBG");
+        for (var i=0;i<slots.length;i++)
+            if (!slots[i].lowerBG || ((requireFull || slots[i].used) && !slots[i].upperBG))
+                fail("Missing background in slot #"+(i+1));
+    }
+    function finalizeBackgrounds(slots) {
+        if (slots.backgroundMode!=="L007/L002") return 0;
+        var blanks=0;
+        for (var i=0;i<slots.length;i++) if (!slots[i].used) {
+            if (protectedContents(slots[i].upperBG)) fail("Protected L007 background in slot #"+(i+1));
+            slots[i].upperBG.remove();
+            blanks++;
+        }
+        return blanks;
+    }
     function inspect(doc,collect) {
+        trace("START","COLLECT_FRAMES","CutLayer="+cfg.cutLayer,false);
         var slots=[], i;
         for (i=0;i<doc.pathItems.length;i++) {
             var path=doc.pathItems[i];
@@ -254,6 +383,7 @@ var GC_CONFIG = {
             if (b[1]-b[3]>cfg.minimumHeightCm*72/2.54+0.000001) slots.push({b:b,used:false,items:[]});
         }
         if (!slots.length) fail("No eligible rectangles in " + cfg.cutLayer);
+        trace("PASS","COLLECT_FRAMES","Frames="+slots.length,false);
         // Group rows against their topmost edge before sorting each row left to right.
         slots.sort(function(a,b){return b.b[1]-a.b[1] || a.b[0]-b.b[0];});
         var ordered=[], rowStart=0;
@@ -266,11 +396,13 @@ var GC_CONFIG = {
             rowStart=rowEnd;
         }
         slots=ordered;
-        var roots=identify(doc,slots);
+        var roots=stage("IDENTIFY_A1","Frames="+slots.length,function(){return identify(doc,slots);},false);
+        stage("MAP_BACKGROUNDS","Frames="+slots.length,function(){backgrounds(doc,slots,collect);},false);
         if (!collect) return slots;
         // ไล่เลเยอร์และเลเยอร์ย่อยเพื่อรวบรวมวัตถุของแต่ละช่องพร้อมเส้นทางเลเยอร์
         function walk(layer, names) {
-            if (layer.name===cfg.cutLayer || layer.locked || !layer.visible) return;
+            if (layer.name===cfg.cutLayer || backgroundKind(layer) || layer.locked || !layer.visible) return;
+            trace("START","COLLECT_LAYER","Layer="+layer.name,false);
             var route=names.concat([layer]);
             for (var n=0;n<layer.pageItems.length;n++) {
                 var obj=layer.pageItems[n];
@@ -295,6 +427,7 @@ var GC_CONFIG = {
                 else for (var k=0;k<slots.length;k++) if (overlaps(bounds,slots[k].b)) fail("Artwork crosses slot boundary in " + layer.name+" ("+obj.typename+" "+obj.name+" "+bounds+")");
             }
             for (var l=0;l<layer.layers.length;l++) walk(layer.layers[l],route);
+            trace("PASS","COLLECT_LAYER","Layer="+layer.name,false);
         }
         for (i=0;i<doc.layers.length;i++) walk(doc.layers[i],[]);
         for (i=0;i<roots.length;i++) if (!roots[i].collected)
@@ -362,47 +495,126 @@ var GC_CONFIG = {
         }
         return false;
     }
-    // คัดลอกงานที่แก้ไขได้ไปยังช่องปลายทางที่ล้างแล้ว
+    // Cut semantics without clipboard: prepare every destination object first,
+    // then remove the original objects from the open donor document.
     function transfer(from,to,doc) {
         var i;
         for (i=from.items.length-1;i>=0;i--) {
             var entry=from.items[i], original=entry.item.geometricBounds;
-            var copy=entry.item.duplicate(layerFor(doc,entry.route),ElementPlacement.PLACEATBEGINNING);
+            var copy=stage("DUPLICATE_OBJECT","Object="+(i+1)+"/"+from.items.length+" | Name="+entry.item.name,function(){
+                return entry.item.duplicate(layerFor(doc,entry.route),ElementPlacement.PLACEATBEGINNING);
+            },false);
             var actual=copy.geometricBounds;
-            copy.translate(original[0]+to.b[0]-from.b[0]-actual[0],original[1]+to.b[1]-from.b[1]-actual[1]);
+            stage("TRANSLATE_OBJECT","Object="+(i+1),function(){
+                copy.translate(original[0]+to.b[0]-from.b[0]-actual[0],original[1]+to.b[1]-from.b[1]-actual[1]);
+            },false);
+        }
+        for (i=from.items.length-1;i>=0;i--) {
+            var sourceItem=from.items[i].item;
+            stage("REMOVE_SOURCE_OBJECT","Object="+(i+1)+"/"+from.items.length+" | Name="+sourceItem.name,function(){
+                sourceItem.remove();
+            },false);
+        }
+        from.items=[];
+        from.used=false;
+    }
+    // Consume later files in source-path order, including files that later become outputs.
+    // Slot indices always refer to the untouched source document.
+    function planConsolidation(sheets) {
+        var remaining=[], outputs=[], total=0, i,j;
+        for (i=0;i<sheets.length;i++) {
+            remaining[i]=sheets[i].used.slice(0);
+            total+=remaining[i].length;
+        }
+        if (!total) return outputs;
+        for (i=0;i<sheets.length && total>0;i++) {
+            if (i>0 && !remaining[i].length) continue;
+            var retained=remaining[i].slice(0), occupied=[], moves=[], filled=retained.length, donor=i+1;
+            for (j=0;j<retained.length;j++) occupied[j]=true;
+            remaining[i]=[];
+            for (j=0;j<sheets[i].capacity;j++) {
+                if (occupied[j]) continue;
+                while (donor<sheets.length && !remaining[donor].length) donor++;
+                if (donor===sheets.length) break;
+                moves.push({source:donor,from:remaining[donor].shift(),to:j});
+                occupied[j]=true;
+                filled++;
+            }
+            outputs.push({source:i,retained:retained,moves:moves,filled:filled});
+            total-=filled;
+        }
+        if (total!==0) fail("Consolidation plan lost pieces");
+        return outputs;
+    }
+    // Empty/consumed artwork is cleared first. Moving in ascending source order
+    // guarantees that each destination has already been vacated.
+    function compactRetained(slots,retained) {
+        for (var i=0;i<retained.length;i++) {
+            var index=retained[i];
+            if (index===i) continue;
+            var from=slots[index], to=slots[i];
+            if (to.used) fail("Compaction destination is occupied: #"+(i+1));
+            stage("COMPACT_SLOT","#"+(index+1)+" -> #"+(i+1),function(){
+                var dx=to.b[0]-from.b[0], dy=to.b[1]-from.b[1];
+                for (var j=0;j<from.items.length;j++) from.items[j].item.translate(dx,dy);
+            },true);
+            to.items=from.items; to.info=from.info; to.used=true;
+            from.items=[]; from.info=null; from.used=false;
         }
     }
     // เริ่มงานแต่ละรอบภายใน dialog เดิม และคืนปุ่มหลังทำงานเสร็จ
     function run(mode) {
         buttons.enabled = false;
-        var start=new Date().getTime(), debug, report, openDocs=[], saved=0;
+        var start=new Date().getTime(), debug, report, openDocs=[], saved=0, message="";
+        var width, height, total=0, totalKnown=false, mixed=0;
+        activeDebug=null; activeReport=null; currentStep="VALIDATE_FOLDERS"; currentFile="";
         var interaction=app.userInteractionLevel, coords=app.coordinateSystem;
+        function showStatus(label,file,occupied,capacity) {
+            var size=width===undefined ? "-" : (width*2.54/72).toFixed(2)+" x "+(height*2.54/72).toFixed(2);
+            progressText.text="Frame W x H: "+size+" cm | Mix: "+mixed+" / "+(totalKnown?total:"-");
+            fileText.text=label+(file?" "+file.name+" | "+(occupied===undefined?"- / -":occupied+" / "+capacity):"");
+            fileText.helpTip=file?file.fsName:"";
+            dialog.update();
+        }
         // เปิดเอกสารและเก็บรายการไว้สำหรับปิดเมื่อเสร็จงานหรือเกิดข้อผิดพลาด
         function read(file) {
-            var d=app.open(file); openDocs.push(d); return d;
+            currentFile=file.fsName;
+            var doc=stage("OPEN_EPS",currentFile,function(){
+                var d=app.open(file); openDocs.push(d); return d;
+            },true);
+            showStatus("Open",file);
+            stage("FIT_ARTBOARD",currentFile,function(){
+                app.activeDocument=doc;
+                app.executeMenuCommand("fitin");
+            },true);
+            return doc;
         }
         // ปิดเอกสารล่าสุดที่สคริปต์เปิด โดยไม่บันทึกการแก้ไขลงไฟล์นั้น
         function closeLast() {
-            openDocs[openDocs.length-1].close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();
+            var doc=openDocs[openDocs.length-1], path=doc.name;
+            stage("CLOSE_EPS",path,function(){doc.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();},true);
         }
         try {
+            showStatus("Starting");
             var src=new Folder(source.text), dest=new Folder(output.text);
             if (!source.text || !output.text || !src.exists || !dest.exists) fail("Select two existing folders.");
             if (src.fsName.toLowerCase()===dest.fsName.toLowerCase()) fail("Select a separate destination.");
             var id=String(start);
-            debug=new File(childFolder(dest,"debug logs").fullName+"/"+id+".txt");
-            report=new File(childFolder(dest,"Order Adjustment logs").fullName+"/"+id+".txt");
-            var mapping=new File(report.parent.fullName+"/"+id+"-oid.jsonl");
-            var header="Script version "+cfg.version+"\n"+new Date()+"\nMode: "+(mode===3?"Scan":"Create EPS")+"\nSource: "+src.fsName+"\nDestination: "+dest.fsName;
+            var logs=childFolder(dest,"logs");
+            debug=new File(logs.fullName+"/MiXXX"+id+"-debug.txt");
+            report=new File(logs.fullName+"/MiXXX"+id+"-Master log.txt");
+            var header=cfg.projectName+" | Version="+cfg.version+" | Run="+id+"\nMode: "+(mode===3?"Scan":"Create EPS")+"\nSource: "+src.fsName+"\nDestination: "+dest.fsName;
             log(debug,header); log(report,header);
+            activeDebug=debug; activeReport=report;
             var files=[];
-            collectEPS(src,dest,files);
+            stage("DISCOVER_EPS",src.fsName,function(){collectEPS(src,dest,files);},true);
+            trace("INFO","DISCOVER_EPS","Files="+files.length,true);
             if (!files.length) fail("No EPS files in source folder or its subfolders.");
             files.sort(function(a,b){return a.fullName<b.fullName?-1:a.fullName>b.fullName?1:0;});
             app.userInteractionLevel=UserInteractionLevel.DONTDISPLAYALERTS;
             app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
             // สแกนไฟล์ทั้งหมดและตรวจว่าขนาดช่องเข้ากันได้ก่อนวางแผนรวมงาน
-            var sheets=[], width, height, total=0;
+            var sheets=[];
             for (var i=0;i<files.length;i++) {
                 var f=files[i], tick=new Date().getTime();
                 log(debug,"\nScanning "+f.fsName);
@@ -411,80 +623,140 @@ var GC_CONFIG = {
                     try { existing=app.documents[j].fullName; } catch (ignored) {}
                     if (existing && existing.fsName.toLowerCase()===f.fsName.toLowerCase()) fail("Close the open source file first: "+f.name);
                 }
-                var slots=inspect(read(f)), used=[], empty=[];
+                var scanDoc=read(f);
+                var slots=stage("SCAN_EPS",f.fsName+" | File="+(i+1)+"/"+files.length,function(){return inspect(scanDoc,true);},true), used=[], empty=[];
+                currentStep="VALIDATE_SLOTS | "+f.fsName;
+                if (sheets.length && sheets[0].backgroundMode!==slots.backgroundMode)
+                    fail("Separate L007/L002 templates from ordinary SKU files");
                 for (j=0;j<slots.length;j++) {
                     var b=slots[j].b,w=b[2]-b[0],h=b[1]-b[3];
                     if (width===undefined) {width=w;height=h;}
                     if (!near(w,width)||!near(h,height)) fail("Mixed slot dimensions: "+f.name);
                     (slots[j].used?used:empty).push(j);
                 }
-                record(mapping,report,id,"source",f,slots);
+                record(report,id,"source",f,slots);
+                showStatus("Scan",f,used.length,slots.length);
                 closeLast();
                 total+=used.length;
-                sheets.push({file:f,used:used,empty:empty,capacity:slots.length});
+                sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode});
                 log(report,"\n"+f.fsName+"\n  Occupied: "+used.length+"\n  Empty: "+empty.length+"\n  Scan time: "+seconds(tick));
             }
-            // เลือกแผ่นที่มีความจุสูงก่อน แล้วคำนวณจำนวนแผ่นที่รองรับงานทั้งหมด
-            sheets.sort(function(a,b){return b.capacity-a.capacity || b.used.length-a.used.length;});
-            var keep=0, capacity=0;
-            while (capacity<total) capacity+=sheets[keep++].capacity;
+            totalKnown=true;
+            showStatus("Planning");
+            // Keep source-path order and fill each output before starting the next.
+            currentStep="PLAN_CONSOLIDATION";
+            trace("START","PLAN_CONSOLIDATION","Pieces="+total,true);
+            var plan=planConsolidation(sheets), keep=plan.length, capacity=0;
+            for (i=0;i<plan.length;i++) {
+                var planned=plan[i], template=sheets[planned.source];
+                capacity+=template.capacity;
+                trace("INFO","OUTPUT_PLAN","Output="+(i+1)+" | "+template.file.fsName+
+                    " | Retained="+planned.retained.length+" | Incoming="+planned.moves.length+
+                    " | Filled="+planned.filled+"/"+template.capacity,true);
+            }
             log(report,"\nPieces: "+total+"\nPlanned EPS files: "+keep);
+            trace("PASS","PLAN_CONSOLIDATION","Planned EPS="+keep+" | Capacity="+capacity,true);
             // เติมช่องว่าง บันทึก EPS สำเนา แล้วเปิดกลับมาตรวจจำนวนช่องและชิ้นงาน
             if (mode===1 && keep) {
-                var runFolder=childFolder(dest,"EPS-"+id), donor=keep, cursor=0;
+                var runFolder=childFolder(dest,"EPS-MiXXX-"+id);
+                var frameFile=new File(runFolder.fullName+"/Frame Data.jsonl");
                 for (i=0;i<keep;i++) {
-                    var target=sheets[i], destDoc=read(target.file), targetSlots=inspect(destDoc,true), locked=[];
-                    clearEmptySlots(targetSlots);
+                    var outputPlan=plan[i], target=sheets[outputPlan.source], destDoc=read(target.file);
+                    var targetSlots=stage("INSPECT_TARGET",target.file.fsName,function(){return inspect(destDoc,true);},true), locked=[];
+                    var retainedSlots=[];
+                    for (j=0;j<outputPlan.retained.length;j++) retainedSlots[outputPlan.retained[j]]=true;
+                    for (j=0;j<targetSlots.length;j++) {
+                        if (targetSlots[j].used && !retainedSlots[j])
+                            trace("INFO","REMOVE_ALREADY_MOVED",target.file.fsName+" #"+(j+1),true);
+                        targetSlots[j].used=!!retainedSlots[j];
+                    }
+                    stage("CLEAR_EMPTY_SLOTS",target.file.fsName,function(){clearEmptySlots(targetSlots);},true);
+                    stage("COMPACT_RETAINED",target.file.fsName,function(){compactRetained(targetSlots,outputPlan.retained);},true);
                     unlockLayers(destDoc,locked);
-                    var filled=target.used.length, activeDonor=null, inputSlots=null;
-                    for (j=0;j<target.empty.length;j++) {
-                        while (donor<sheets.length && cursor===sheets[donor].used.length) {donor++;cursor=0;}
-                        if (donor===sheets.length) break;
-                        var origin=sheets[donor], index=origin.used[cursor++], slot=target.empty[j];
+                    var result=resultFile(runFolder,src,target.file);
+                    var filled=outputPlan.retained.length, activeDonor=null, inputSlots=null, donorUsed=0;
+                    mixed+=filled;
+                    recordFrames(frameFile,"layout",result,targetSlots,filled);
+                    showStatus("Mix",result,filled,targetSlots.length);
+                    for (j=0;j<outputPlan.moves.length;j++) {
+                        var move=outputPlan.moves[j], origin=sheets[move.source], index=move.from, slot=filled;
+                        if (slot!==move.to || !targetSlots[slot] || targetSlots[slot].used)
+                            fail("Destination frame differs from consolidation plan: "+result.name+" #"+(slot+1));
                         log(debug,"Transfer "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
                         if (activeDonor!==origin) {
                             if (activeDonor) closeLast();
                             var inputDoc=read(origin.file);
                             unlockLayers(inputDoc,[]);
-                            inputSlots=inspect(inputDoc,true);
+                            inputSlots=stage("INSPECT_DONOR",origin.file.fsName,function(){return inspect(inputDoc,true);},true);
                             activeDonor=origin;
+                            donorUsed=0;
+                            for (var d=0;d<inputSlots.length;d++) if (inputSlots[d].used) donorUsed++;
+                            showStatus("Donor",origin.file,donorUsed,inputSlots.length);
                         }
-                        transfer(inputSlots[index],targetSlots[slot],destDoc);
+                        stage("TRANSFER",origin.file.fsName+" #"+(index+1)+" -> "+target.file.fsName+" #"+(slot+1),function(){
+                            transfer(inputSlots[index],targetSlots[slot],destDoc);
+                        },true);
                         targetSlots[slot].used=true;
                         targetSlots[slot].info=inputSlots[index].info;
                         filled++;
+                        mixed++;
+                        donorUsed--;
+                        recordFrames(frameFile,"filled",result,targetSlots,filled,slot);
+                        showStatus("Donor",origin.file,donorUsed,inputSlots.length);
                         log(report,"  "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
                     }
                     if (activeDonor) closeLast();
-                    var result=resultFile(runFolder,src,target.file);
+                    showStatus("Mix",result,filled,targetSlots.length);
+                    if (filled!==outputPlan.filled) fail("Output differs from consolidation plan: "+target.file.name);
+                    var fillers=stage("FINALIZE_BACKGROUNDS",target.file.fsName,function(){return finalizeBackgrounds(targetSlots);},true);
+                    if (targetSlots.backgroundMode==="L007/L002") log(report,"L002 filler slots: "+fillers);
                     for (var lock=locked.length-1;lock>=0;lock--) {var state=locked[lock];state.layer.visible=state.visible;state.layer.locked=state.locked;}
-                    destDoc.saveAs(result,new EPSSaveOptions());
+                    currentFile=result.fsName;
+                    stage("SAVE_EPS",result.fsName,function(){destDoc.saveAs(result,new EPSSaveOptions());},true);
                     closeLast();
-                    var verified=inspect(read(result)), count=0;
+                    var verifyDoc=read(result);
+                    var verified=stage("INSPECT_OUTPUT",result.fsName,function(){return inspect(verifyDoc);},true), count=0;
+                    currentStep="VERIFY_OUTPUT | "+result.fsName;
+                    trace("START","VERIFY_OUTPUT",result.fsName,true);
+                    if (verified.backgroundMode!==targetSlots.backgroundMode)
+                        fail("Output background profile mismatch: "+result.name);
                     for (j=0;j<verified.length;j++) if (verified[j].used) count++;
+                    showStatus("Verify",result,count,verified.length);
                     if (count!==filled || verified.length!==target.capacity) fail("Output verification failed: "+result.name);
                     for (j=0;j<verified.length;j++) {
                         var expected=targetSlots[j], actual=verified[j];
                         if (actual.used!==expected.used || (actual.used && expected.info.oid && actual.info.oid!==expected.info.oid))
                             fail("Output slot or OID mismatch: "+result.name+" #"+(j+1));
+                        if (verified.backgroundMode==="L007/L002" && !actual.used && actual.upperBG)
+                            fail("L007 background remains in empty output slot #"+(j+1));
                     }
-                    record(mapping,report,id,"verified_output",result,verified);
+                    trace("PASS","VERIFY_OUTPUT",result.fsName+" | Pieces="+count,true);
+                    record(report,id,"verified_output",result,verified);
                     closeLast(); saved++;
+                    recordFrames(frameFile,"verified",result,verified,count);
                     log(report,"Verified EPS: "+result.fsName+"\n");
                 }
             }
             var summary="Pieces: "+total+" | Planned EPS: "+keep+" | Saved: "+saved+"\nElapsed: "+seconds(start);
-            log(report,summary); log(debug,summary); alert(summary);
+            log(report,"PASS | PROCESSING | "+summary); log(debug,"PASS | PROCESSING | "+summary); message=summary;
         } catch (e) {
-            var error="Stopped: "+e.message+"\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
-            try {if (debug) log(debug,error+"\nLine: "+e.line); if (report) log(report,error);} catch (logError) {error+="\n"+logError.message;}
-            alert(error);
+            var error="Stopped: "+e.message+"\nStep: "+currentStep+"\nFile: "+currentFile+"\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
+            try {if (debug) log(debug,"FAIL | RUN | "+error+"\nLine: "+e.line); if (report) log(report,"FAIL | RUN | "+error);} catch (logError) {error+="\n"+logError.message;}
+            message=error;
         } finally {
             // ปิดเอกสารที่สคริปต์เปิดและคืนค่าการทำงานของ Illustrator
-            while (openDocs.length) {try {closeLast();} catch (closeError) {break;}}
+            while (openDocs.length) {try {closeLast();} catch (closeError) {
+                try {trace("FAIL","CLEANUP",closeError.message,true);} catch (ignored) {}
+                message+="\nCleanup failed: "+closeError.message;
+                break;
+            }}
             app.coordinateSystem=coords; app.userInteractionLevel=interaction;
             buttons.enabled = true;
+            try {trace("END","RUN","Verified EPS="+saved+" | Elapsed="+seconds(start),true);} catch (ignored) {}
+            activeDebug=null; activeReport=null;
         }
+        showStatus(message.indexOf("Stopped:")===0 || message.indexOf("Cleanup failed:")>=0 ? "Stopped" : "Done");
+        alert(message);
     }
     dialog.show();
 })();

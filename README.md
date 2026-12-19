@@ -1,6 +1,72 @@
 # GC-Order-Adjustment
 
-## EPS Adjustment A1
+## A1 DEV 0.1.8 — Mix status and Frame Data
+
+The ScriptUI status bar shows frame width and height in centimetres, the number of pieces placed or retained in Mix outputs out of the run total, and the current EPS with occupied slots out of capacity. The run total appears after Scan finishes. During transfer, the donor count drops as its jobs are removed.
+
+Mix writes `Frame Data.jsonl` inside `Destination/EPS-MiXXX-<run id>/`. Each record contains the full output path and occupied, empty and capacity counts. `layout` records the compacted starting layout, `filled` updates a slot immediately after a successful transfer, and `verified` records the final layout from the reopened EPS. Slot numbers start at 1 and `boundsPt` is `[left, top, right, bottom]` in Illustrator document points. An output is confirmed only after its `verified` record.
+
+Placement checks the in-memory frame table and advances to the next empty slot. The JSONL file records changes for review without being read back between placements. The script still inspects reopened documents, so this change does not establish an Illustrator speedup.
+
+## A1 DEV 0.1.7 — remove transferred source objects (2026-12-19)
+
+Cross-file transfers now duplicate and position every object of a job, then remove that job's original objects from the open donor document. This provides cut semantics without using Ctrl+X or the clipboard. If duplication/positioning fails, originals have not yet been removed and the run stops. REMOVE_SOURCE_OBJECT details are in debug log. Donors are still closed without saving, so source EPS files on disk remain unchanged; later output copies also exclude already consumed jobs according to the plan. V8 mock: 76 checks passed; Illustrator validation pending.
+
+## A1 DEV 0.1.7 — remove transferred source objects (2026-12-19)
+
+Cross-file transfers now duplicate and position every object of a job, then remove that job's original objects from the open donor document. This provides cut semantics without using Ctrl+X or the clipboard. If duplication/positioning fails, originals have not yet been removed and the run stops. REMOVE_SOURCE_OBJECT details are in debug log. Donors are still closed without saving, so source EPS files on disk remain unchanged; later output copies also exclude already consumed jobs according to the plan. V8 mock: 76 checks passed; Illustrator validation pending.
+
+## A1 DEV 0.1.6 — Fit Artboard (2026-12-19)
+
+Every EPS open (scan, target, donor, output verification) activates that document and runs Fit Artboard in Window (`fitin`). Previous zoom/view is not restored. FIT_ARTBOARD START/PASS/FAIL is logged. Cross-file transfers use object `duplicate()` followed by `translate()`, without the clipboard; source files are closed unsaved. In-file compaction translates existing objects. V8 mock 71 checks passed; Illustrator visual validation pending.
+
+## A1 DEV 0.1.6 — Fit Artboard (2026-12-19)
+
+Every EPS open (scan, target, donor, output verification) activates that document and runs Fit Artboard in Window (`fitin`). Previous zoom/view is not restored. FIT_ARTBOARD START/PASS/FAIL is logged. Cross-file transfers use object `duplicate()` followed by `translate()`, without the clipboard; source files are closed unsaved. In-file compaction translates existing objects. V8 mock 71 checks passed; Illustrator visual validation pending.
+
+## A1 DEV 0.1.5 — close gaps within each output (2026-12-19)
+
+Every output now compacts its retained jobs into slots 1..N in their original order, after clearing consumed/empty artwork and before accepting incoming work. Incoming jobs follow immediately after the retained jobs. Thus any empty slots are at the end of the output, including the last sheet. All collected artwork of each retained job moves together, while L007/L002 backgrounds remain in their destination slots and are finalized afterward. COMPACT_RETAINED/COMPACT_SLOT log the local moves. V8 mock: 68 checks passed; Illustrator validation pending.
+
+## A1 DEV 0.1.4 — sequential consolidation (historical)
+
+Scan and Mix plan in ascending full source-path order. Start with the first file, keep its existing jobs and fill its empty slots from the next files one piece at a time. Continue until full, then use the first later file with unconsumed jobs as the next template. Jobs already sent to an earlier output are cleared from that later output copy. Original EPS files remain untouched. The final output keeps remaining jobs in their original slot positions; this does not rearrange jobs within the last sheet. For equal-capacity sheets, all outputs before the last are full. With different sheet capacities, source order takes priority over minimizing sheet count.
+
+For the reported five 8-slot inputs containing 2+1+1+3+3 jobs, the plan is now 8+2 (formerly 7+3). Logs include OUTPUT_PLAN with retained/incoming/filled counts and REMOVE_ALREADY_MOVED when preparing a partially consumed donor as output. Regression tests cover conservation, partial donors and multi-output Mix; Illustrator validation of this change is pending.
+
+## A1 DEV 0.1.5 — close gaps within each output (2026-12-19)
+
+Every output now compacts its retained jobs into slots 1..N in their original order, after clearing consumed/empty artwork and before accepting incoming work. Incoming jobs follow immediately after the retained jobs. Thus any empty slots are at the end of the output, including the last sheet. All collected artwork of each retained job moves together, while L007/L002 backgrounds remain in their destination slots and are finalized afterward. COMPACT_RETAINED/COMPACT_SLOT log the local moves. V8 mock: 68 checks passed; Illustrator validation pending.
+
+## A1 DEV 0.1.4 — sequential consolidation (historical)
+
+Scan and Mix plan in ascending full source-path order. Start with the first file, keep its existing jobs and fill its empty slots from the next files one piece at a time. Continue until full, then use the first later file with unconsumed jobs as the next template. Jobs already sent to an earlier output are cleared from that later output copy. Original EPS files remain untouched. The final output keeps remaining jobs in their original slot positions; this does not rearrange jobs within the last sheet. For equal-capacity sheets, all outputs before the last are full. With different sheet capacities, source order takes priority over minimizing sheet count.
+
+For the reported five 8-slot inputs containing 2+1+1+3+3 jobs, the plan is now 8+2 (formerly 7+3). Logs include OUTPUT_PLAN with retained/incoming/filled counts and REMOVE_ALREADY_MOVED when preparing a partially consumed donor as output. Regression tests cover conservation, partial donors and multi-output Mix; Illustrator validation of this change is pending.
+
+## A1 DEV 0.1.3 — logs (2026-12-19)
+
+Results are written under `Destination/EPS-MiXXX-<run id>/`, preserving source subfolders. Both Scan and Mix write exactly two logs: `Destination/logs/MiXXX<run id>-debug.txt` and `Destination/logs/MiXXX<run id>-Master log.txt`. OID source/output details are now in Master log; this version no longer writes a separate JSONL file.
+
+Every line starts with `[2026-12-18 09:24:00] ` using fixed Bangkok time (GMT+7). Both log headers include script version, run ID, mode and folders. Major steps have START/PASS/FAIL and elapsed seconds in both logs; debug also records frame/A1/OID/layer/object steps. Each entry is closed/flushed before proceeding. If Illustrator hangs, the last START without a matching PASS/FAIL identifies the active operation; there is no background heartbeat during a blocking Illustrator call. These logs diagnose progress, not the cause or resolution of a hang. Cleanup runs before the completion/error alert.
+
+## A1 DEV 0.1.2 (2026-12-19)
+
+Use `OrderAdjustment-A1-DEV.jsx`. Occupancy requires the first matching `N<number>_A1` or `N<number>-A1` in the nearest `N<number>` group inside the first exact `Name` layer. Empty/whitespace contents or missing A1 means empty; other text does not imply occupancy. Ordinary SKUs retain the existing per-slot artwork transfer and require this Name/N/A1 structure.
+
+L007/L002 templates require sibling layers `L007-BG` above `L002-BG` (also accepts `L007-B`/`L002-B`), either at root or under `Artwork`. Each must directly contain one editable Group per slot, with bounds inside the slot. Backgrounds belong to the destination and are excluded from ordinary clearing/transfers. After all transfers, only L007 groups in remaining empty slots are removed to reveal L002. The report records filler count. No extra sheets are generated for L002.
+
+Run ordinary and L007/L002 templates separately. All slot dimensions in a batch must match, and users must select compatible templates/backgrounds. Input templates must have both backgrounds in every slot; finalized outputs with removed backgrounds cannot be reused directly for Mix. Scan now preflights artwork and backgrounds too. Output verification checks occupied slots/OID and remaining backgrounds. Illustrator real-file validation is pending; see tests/a1-dev-tests.js for mock checks.
+
+## A1 DEV 0.1.2 (2026-12-19)
+
+Use `OrderAdjustment-A1-DEV.jsx`. Occupancy requires the first matching `N<number>_A1` or `N<number>-A1` in the nearest `N<number>` group inside the first exact `Name` layer. Empty/whitespace contents or missing A1 means empty; other text does not imply occupancy. Ordinary SKUs retain the existing per-slot artwork transfer and require this Name/N/A1 structure.
+
+L007/L002 templates require sibling layers `L007-BG` above `L002-BG` (also accepts `L007-B`/`L002-B`), either at root or under `Artwork`. Each must directly contain one editable Group per slot, with bounds inside the slot. Backgrounds belong to the destination and are excluded from ordinary clearing/transfers. After all transfers, only L007 groups in remaining empty slots are removed to reveal L002. The report records filler count. No extra sheets are generated for L002.
+
+Run ordinary and L007/L002 templates separately. All slot dimensions in a batch must match, and users must select compatible templates/backgrounds. Input templates must have both backgrounds in every slot; finalized outputs with removed backgrounds cannot be reused directly for Mix. Scan now preflights artwork and backgrounds too. Output verification checks occupied slots/OID and remaining backgrounds. Illustrator real-file validation is pending; see tests/a1-dev-tests.js for mock checks.
+
+## EPS Adjustment A1 (historical, before DEV 0.1.2/0.1.3)
 
 Open `OrderAdjustment-A1.jsx` in Illustrator for the **Scan** and **Start [ Mix ]** variant. Use this copy only with templates where every job has a TextFrame named with a trailing `-A1` or `_A1` (case insensitive, outside CutLine). Its center determines the slot, including the left and top edges and excluding the right and bottom edges. Other text alone leaves a slot empty. Mix clears editable artwork in empty slots. Check Scan before mixing older files.
 
