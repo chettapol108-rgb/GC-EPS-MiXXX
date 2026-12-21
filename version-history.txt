@@ -1,6 +1,26 @@
 GC-Oder/EPS Adjustment History
 บันทึกเวอร์ชันของ GC-AutoCapture
 
+v0.1.11 DEV — 2026-12-21
+
++ Remove consumed jobs using the same whole-job removal as donor transfers before compacting retained jobs.
++ Verify actual target occupancy before compaction; ordinary blank protected groups remain preserved.
++ Node mock: 111 checks passed, including hidden/locked descendants and failed removal; Illustrator pending.
+
+v0.1.10 DEV — 2026-12-21
+
++ Shared outputFile resolves CSV plans and actual outputs to consistent native paths.
++ Fixes Output missing from CSV before first transfer when fullName uses ~/ URI.
++ update_time excludes brackets; Scan again before Mix to replace old plans.
++ Node mock: 107 checks passed; old path expression reproduces regression; Illustrator pending.
+
+v0.1.9 DEV — 2026-12-21
+
++ Scan persists current source/output slot plan to MiXXX_detail.csv and cumulative MiXXX_history.csv.
++ Mix validates inputs, loads persisted mappings, rereads CSVs before updates and records write-ahead history.
++ Temporary/backup CSV replacement; verified output statuses; source EPS and main JSX unchanged.
++ Node mock: 102 checks passed; Illustrator and large-batch validation pending.
+
 v0.1.8 A1 DEV — 2026-12-19
 
 + ScriptUI status shows frame size in cm, Mix run progress and current EPS occupancy.

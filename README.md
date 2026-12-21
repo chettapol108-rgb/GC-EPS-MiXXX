@@ -1,5 +1,43 @@
 # GC-Order-Adjustment
 
+## DEV 0.1.11 — clear consumed jobs before compaction (2026-12-21)
+
+Previously, a partially consumed donor reopened as the next output could retain its first job if the group contained hidden/locked descendants: ordinary blank clearing preserved that group, then compaction moved another job onto it. Consumed jobs now use the same whole-job removal as donor cuts, including descendants already copied to an earlier output. Ordinary empty slots retain the existing protected-object rules. Before compaction, `VERIFY_CLEARED_SLOTS` rereads the target's A1 occupancy and checks it against the retained plan; any leftover occupied slot stops the run before shifting or saving. Run Scan again, then Mix; existing failed EPS files are not repaired. Node mock: 111 checks passed, including a protected consumed group and a failed-removal guard. Illustrator confirmation remains pending; main JSX is unchanged.
+
+## DEV 0.1.10 — consistent CSV output paths (2026-12-21)
+
+Fixed Mix stopping with `Output missing from CSV` before the first transfer: planned output paths now use `File.fsName`, matching actual result files, instead of comparing a `~/...` URI with a native Windows path. Plan generation, mapping lookup and result creation share `outputFile`. Update timestamps also exclude brackets. After updating DEV, run **Scan again, then Mix** to replace old URI-based plans; history is retained. Node mock: 107 checks passed, including distinct URI/native paths and multiple outputs; Illustrator confirmation is pending. Main JSX is unchanged.
+
+## DEV 0.1.9 — Scan plan and CSV state (2026-12-21)
+
+Use `EPS MiXXX-0.1-DEV.jsx`; `EPS MiXXX.jsx` is unchanged. Scan must run before Mix. Both CSVs live directly in Destination:
+
+- `MiXXX_detail.csv`: latest Scan's source slots and planned output slots, updated during Mix. Key: `kind`, full-path `filename`, 1-based `slot`. Required fields are `filename,slot,OID,status,update_time`; timestamps are Bangkok time. `kind=source` describes unchanged source EPS files on disk; `kind=output` describes the planned/generated copies. OID remains text (preserve leading zeros when importing into Excel).
+- `MiXXX_history.csv`: cumulative write-ahead snapshots of every detail update, including Scan, output preparation, each incoming transfer, verification and attempted failure-state updates. Scan replaces current detail but preserves history.
+
+Additional columns persist `plan_id`, `source_root`, source filename/slot, frame bounds, OID resolution status, and source file size/modification time. Mix reads the persisted mappings, preflights current EPS inputs and requires an exact match with the Scan plan before modifying output artwork. It does not silently replace a stale plan. Missing/corrupt CSV, changed inputs/mappings, a previously started/completed plan or existing output stops the run; Scan again for a new plan. Changing CSV mappings manually is not supported.
+
+Source statuses are `occupied` / `empty`. Output statuses are `planned`, `mixing`, `filled`, `verified`, `failed`, with `_empty` for empty slots (initially `planned_empty`). `filled` means a cross-file transfer completed in memory; only `verified` / `verified_empty` confirms the saved EPS was reopened and checked. Retained jobs stay `mixing` until verification. An error attempts to mark the active output `failed`; failure to update CSV is reported in debug. Failure before output preparation leaves its planned state unchanged. Source rows are never marked removed because source files remain unchanged on disk.
+
+Every update rereads and validates both CSVs; an unexpected detail change stops processing. Writes use UTF-8, CSV quoting, temporary files and backup/rename replacement. History is written before detail: if interrupted between these writes, history may contain an attempted snapshot newer than detail. Detail remains authoritative for the last committed state; consult EPS verification logs before trusting an interrupted output. Leftover `.tmp` / `.bak` files stop replacement for manual recovery; do not discard them without inspecting the current CSVs and logs. Use one writer per Destination; this is not a multi-process transaction or automatic resume mechanism. After a stopped Mix, retain any EPS/logs for review and Scan again.
+
+Output folder uses the Scan's `plan_id`: `EPS-MiXXX-<plan_id>`. Mix logs retain their own run ID. Existing logs, Frame Data and EPS reopen verification remain enabled. No database or new dependency is used. Verification: `node tests/a1-dev-tests.js` passes 102 mock checks; Illustrator validation and large-batch performance remain pending.
+
+## DEV 0.1.9 — Scan plan and CSV state (2026-12-21)
+
+Use `EPS MiXXX-0.1-DEV.jsx`; `EPS MiXXX.jsx` is unchanged. Scan must run before Mix. Both CSVs live directly in Destination:
+
+- `MiXXX_detail.csv`: latest Scan's source slots and planned output slots, updated during Mix. Key: `kind`, full-path `filename`, 1-based `slot`. Required fields are `filename,slot,OID,status,update_time`; timestamps are Bangkok time. `kind=source` describes unchanged source EPS files on disk; `kind=output` describes the planned/generated copies. OID remains text (preserve leading zeros when importing into Excel).
+- `MiXXX_history.csv`: cumulative write-ahead snapshots of every detail update, including Scan, output preparation, each incoming transfer, verification and attempted failure-state updates. Scan replaces current detail but preserves history.
+
+Additional columns persist `plan_id`, `source_root`, source filename/slot, frame bounds, OID resolution status, and source file size/modification time. Mix reads the persisted mappings, preflights current EPS inputs and requires an exact match with the Scan plan before modifying output artwork. It does not silently replace a stale plan. Missing/corrupt CSV, changed inputs/mappings, a previously started/completed plan or existing output stops the run; Scan again for a new plan. Changing CSV mappings manually is not supported.
+
+Source statuses are `occupied` / `empty`. Output statuses are `planned`, `mixing`, `filled`, `verified`, `failed`, with `_empty` for empty slots (initially `planned_empty`). `filled` means a cross-file transfer completed in memory; only `verified` / `verified_empty` confirms the saved EPS was reopened and checked. Retained jobs stay `mixing` until verification. An error attempts to mark the active output `failed`; failure to update CSV is reported in debug. Failure before output preparation leaves its planned state unchanged. Source rows are never marked removed because source files remain unchanged on disk.
+
+Every update rereads and validates both CSVs; an unexpected detail change stops processing. Writes use UTF-8, CSV quoting, temporary files and backup/rename replacement. History is written before detail: if interrupted between these writes, history may contain an attempted snapshot newer than detail. Detail remains authoritative for the last committed state; consult EPS verification logs before trusting an interrupted output. Leftover `.tmp` / `.bak` files stop replacement for manual recovery; do not discard them without inspecting the current CSVs and logs. Use one writer per Destination; this is not a multi-process transaction or automatic resume mechanism. After a stopped Mix, retain any EPS/logs for review and Scan again.
+
+Output folder uses the Scan's `plan_id`: `EPS-MiXXX-<plan_id>`. Mix logs retain their own run ID. Existing logs, Frame Data and EPS reopen verification remain enabled. No database or new dependency is used. Verification: `node tests/a1-dev-tests.js` passes 102 mock checks; Illustrator validation and large-batch performance remain pending.
+
 ## A1 DEV 0.1.8 — Mix status and Frame Data
 
 The ScriptUI status bar shows frame width and height in centimetres, the number of pieces placed or retained in Mix outputs out of the run total, and the current EPS with occupied slots out of capacity. The run total appears after Scan finishes. During transfer, the donor count drops as its jobs are removed.

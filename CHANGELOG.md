@@ -1,6 +1,35 @@
 # Changelog
 
+## 2026-12-21 — เพิ่มสำเนา EPS MiXXX-CSV-Mix-DEV.jsx 0.1.12
+
+Mix โหลดแผน CSV โดยตรงเพื่อลดการเปิด EPS และข้าม OID อัปเดต filled ต่อชุด donor เพิ่มโหมด --csv-mix ใน tests/a1-dev-tests.js ผ่าน mock 48 checks และชุดเดิม 111 checks ยังไม่ได้จับเวลา Illustrator ดู ISSUE-CSV-MIX-SPEED ใน TROUBLESHOOTING.md และ HANDOFF.md
+
 บันทึกทุกชุดการเปลี่ยนแปลง โดยเรียงรายการล่าสุดไว้ก่อน รายการก่อนเริ่มเอกสารนี้ยังไม่ได้รวบรวมย้อนหลัง
+
+## 2026-12-21 — DEV 0.1.11 ลบ consumed job ก่อนเลื่อน retained ป้องกันช่อง1ทับ
+
+- ผู้ใช้พบไฟล์ donor ที่กลายเป็น output ถัดไปยังมีงานแรกอยู่และชนงานที่เลื่อนมา; log 1797839424243 ยืนยัน CLEAR ผ่านแต่หลัง compact/save มี Multiple A1 groups in slot #1
+- แยก removeSourceItems จาก transfer ใช้ร่วมลบ consumed job ทั้งชุดเหมือน donor cut (รวมลูกที่ถูก copy ไปแล้ว) ก่อน clearEmptySlots; ไม่เปลี่ยนกติกาป้องกัน locked/hidden ของช่องว่างทั่วไป
+- VERIFY_CLEARED_SLOTS ตรวจ A1 จริงและจำนวนกรอบตรง retained ก่อน compact เพื่อหยุดก่อนย้าย/บันทึกถ้ายังลบงานไม่สำเร็จ
+- ไฟล์: EPS MiXXX-0.1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, TROUBLESHOOTING.md, version-history.txt; ไฟล์หลัก/ต้นฉบับ EPS/CSV ผู้ใช้ไม่แก้
+- Node mock ผ่าน 111 checks; จำลองถอน consumed removal แล้ว regression partial donor ล้มตามคาด; ทดสอบ hidden/locked descendant และ no-op remove หยุดก่อน compact/save; ยังไม่ได้รัน Illustrator จริง ดู ISSUE-CONSUMED-OVERLAP
+
+## 2026-12-21 — DEV 0.1.10 แก้ Output missing from CSV ก่อนเริ่มรวม
+
+- CSV จริงมี output เป็น URI ~/Desktop แต่ Mix ค้นด้วย native Windows path จึงหยุดหลังเปิด target แรก ก่อนล้าง/ย้ายงาน (log 1797837382642, Verified EPS=0)
+- เพิ่ม outputFile ใช้สร้าง path ร่วมกันในแผน/โหลด mapping/ผลลัพธ์ และเก็บ output เป็น File.fsName เช่นเดียวกับ source; แก้ update_time ที่มี [ ค้างด้วย substring
+- ไฟล์: EPS MiXXX-0.1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, TROUBLESHOOTING.md, version-history.txt; ไม่แก้ไฟล์หลักและ CSV/log ต้นทางของผู้ใช้
+- Node mock ผ่าน 107 checks รวม fullName URI ที่มี ~ และ encoded spaces ต่างจาก fsName, โฟลเดอร์ย่อย, หลาย output, verified CSV และ timestamp; จำลองนำบรรทัดสร้าง path แบบเก่ากลับแล้ว regression จับปัญหาได้
+- ยังไม่ได้รัน Illustrator จริง ให้ Scan ใหม่ก่อน Mix เพื่อแทนแผน URI เดิม ดู ISSUE-CSV-PATH ใน TROUBLESHOOTING.md
+
+## 2026-12-21 — DEV 0.1.9 Scan สร้างแผน CSV และ Mix ติดตามสถานะ
+
+- ตามคำขอ Scan สร้าง MiXXX_detail.csv สถานะล่าสุดราย source/output slot และ MiXXX_history.csv สะสม มี filename, slot, OID, status, update_time พร้อม mapping และข้อมูลตรวจแผนเก่า
+- Mix ต้องผ่าน Scan และ preflight EPS ตรงแผน จากนั้นโหลด mapping จาก CSV; อ่าน detail/history ก่อนทุก update เก็บ history ก่อน detail และใช้ temp/backup rename ป้องกันไฟล์เดิมเสียหายจาก write failure; บันทึกสถานะเตรียม/เติม/verified/failed
+- คง source EPS บนดิสก์, logs, Frame Data และ reopen verification; ไม่เปลี่ยนไฟล์หลักตามที่ตกลง ใช้ชื่อ DEV ปัจจุบันที่ผู้ใช้เปลี่ยนไว้
+- ไฟล์: EPS MiXXX-0.1-DEV.jsx, tests/a1-dev-tests.js, README.md, HANDOFF.md, TROUBLESHOOTING.md, version-history.txt
+- ตรวจ `node tests/a1-dev-tests.js` ผ่าน 102 mock checks รวม Scan/Mix หลาย output, CSV quotes/newline/Unicode, history, stale input/OID, external edit, missing history และ rename/write failures; ยังไม่ทดสอบ Illustrator จริงหรือ performance
+- ข้อจำกัด history เป็น write-ahead และไม่มี transaction ข้ามสอง CSV/EPS หรือ concurrent writer; รายละเอียด ISSUE-CSV-STATE ใน TROUBLESHOOTING.md
 
 ## 2026-12-19 — A1 DEV 0.1.8 เพิ่มสถานะและ Frame Data
 

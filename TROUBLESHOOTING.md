@@ -6,6 +6,46 @@
 
 ## รายการปัญหา
 
+### ISSUE-CSV-MIX-SPEED — Mix เปิด EPS ตรวจซ้ำบนแผ่น 16 ช่อง
+
+สถานะ รอยืนยันผล ผู้ใช้รายงานว่าแผ่น 2 × 8 ช้า โค้ดเดิมเปิดทุก input เพื่อสร้างแผนซ้ำและอ่าน OID สำเนา EPS MiXXX-CSV-Mix-DEV.jsx ใช้ loadPlan อ่าน mapping จาก CSV แล้วเปิดเฉพาะ target/donor ที่ต้องใช้ รวมสถานะ filled ต่อชุดและตรวจผลหลัง save โดยข้าม OID ผล mock ยืนยันจำนวนเปิดและจำนวนชิ้นกรณีรับได้หมดหรือบางส่วน ยังไม่มีเวลาจาก Illustrator จริง
+
+### ISSUE-CONSUMED-OVERLAP — งานที่ส่งไปแล้วค้างช่อง1 แล้ว retained เลื่อนมาทับ
+
+- วันที่: 2026-12-21; สถานะ: รอยืนยันผล
+- อาการ/เงื่อนไข: donor ส่งชิ้นแรกไป output ก่อนแล้วถูกเปิดจาก EPS เดิมเป็น output ถัดไป จึงต้องลบ consumed ก่อนเลื่อนชิ้นที่เหลือ
+- หลักฐานจริง log 1797839424243: target 1219-20-ALL-N017-04-L-01.eps REMOVE_ALREADY_MOVED #1 → CLEAR ผ่าน → COMPACT #2→#1 ถึง #7→#6 → save/reopen แล้ว Multiple A1 groups in slot #1; Verified EPS=2
+- สาเหตุที่ยืนยันในโค้ด/mock: clearEmptySlots ข้ามทั้งกลุ่มถ้ามี hidden/locked descendant แต่ทิ้ง items และใช้ used=false ต่อ ทำให้ compact ถือว่าช่องว่างแม้ A1 ยังอยู่; mock เพิ่ม hidden child ใน donor แล้วทำอาการซ้ำได้ ยังไม่ได้ตรวจ DOM ยืนยันชนิด protected child ของ EPS จริง
+- วิธีแก้ DEV 0.1.11: shared removeSourceItems ลบ consumed ทั้งชุดเหมือนการลบต้นทางหลัง transfer เพราะงานทั้งชุดรวม descendants ส่งไป output ก่อนแล้ว; ช่องว่างทั่วไปยังเก็บ protected objects ตามเดิม; VERIFY_CLEARED_SLOTS อ่าน A1/จำนวนกรอบเทียบ retained ก่อน compact
+- แนวทางเดิมที่ไม่สำเร็จ: ตั้ง used=false แล้วใช้ clearEmptySlots อย่างเดียวไม่ได้รับประกันว่า artwork ถูกลบ โดยเฉพาะ protected group; ไม่ใช้ metadata แทนการตรวจเอกสารจริงก่อน compact อีก
+- หลักฐานทดสอบ: Node mock 111 checks ผ่าน รวม partial donor มี hidden child, consumed locked child, ordinary blank protection, no-op remove ต้องหยุดก่อนเลื่อน/บันทึก; จำลองปิด consumed removal แล้ว regression ล้มตามคาด
+- ไฟล์/ฟังก์ชัน: EPS MiXXX-0.1-DEV.jsx — transfer/removeSourceItems/run; tests/a1-dev-tests.js
+- ข้อจำกัด/ขั้นถัดไป: ยังรอยืนยัน Illustrator; รัน DEV ใหม่ Scan → Mix ตรวจ output สุดท้าย ไม่มีการแก้ผลลัพธ์เก่าหรือต้นฉบับผู้ใช้; ไม่ย้ายเข้าไฟล์หลัก ดู CHANGELOG/HANDOFF
+
+### ISSUE-CSV-PATH — Output missing from CSV ตั้งแต่ output แรก
+
+- วันที่: 2026-12-21; สถานะ: รอยืนยันผล
+- อาการ: Scan ผ่าน แต่ Mix หยุดหลังเปิด target แรก แจ้ง Output missing from CSV, Step PLAN_CONSOLIDATION, Verified EPS=0 ทั้งที่ยังไม่ย้ายงาน
+- เงื่อนไข/สาเหตุยืนยัน: detail/history จริงมี filename ของ output เป็น `~/Desktop/...` จาก Folder.fullName แต่ csvStatus เทียบกับ File.fsName ซึ่งเป็น `C:\Users\...`; String ไม่เท่ากันแม้ชี้ไฟล์เดียวกัน
+- หลักฐาน log ปัจจุบัน 1797837382642: วางแผน 15 ชิ้นเป็น 8+7 เปิด/Fit target แล้ว CSV ล้มเหลว ไม่มี CLEAR_EMPTY_SLOTS หรือ TRANSFER ก่อนหยุด; ชุดเลข log เดิมที่ระบุในข้อความไม่มีในโฟลเดอร์ตอนอ่าน
+- แนวทางเดิมที่ไม่พอ: mock ให้ fullName=fsName จึงผ่าน 102 checks แต่ไม่ครอบคลุม URI/native path ต่างกัน; ไม่ใช้ mock สมมติฐานนี้อย่างเดียวอีก
+- วิธีแก้จริง DEV 0.1.10: outputFile คืน File จาก URI แล้ว csvPlan และตัวโหลด mapping ใช้ fsName; resultFile ใช้ helper เดียวกัน ไม่แก้เทียบ string เฉพาะตอน error; update_time ใช้ substring ลบวงเล็บด้วย
+- ผลตรวจ: Node mock 107 checks ผ่าน รวม URI ~ และ encoded spaces, โฟลเดอร์ย่อย, 2 outputs และ verified CSV; จำลองบรรทัดสร้าง path เดิมกลับโดยไม่แก้ไฟล์บนดิสก์แล้ว regression ล้มตามคาด
+- ไฟล์/ฟังก์ชัน: EPS MiXXX-0.1-DEV.jsx — outputFile/resultFile/csvPlan/csvCommit/run; tests/a1-dev-tests.js
+- ข้อจำกัด/ขั้นถัดไป: ยังไม่ยืนยัน Illustrator จริง; อัปเดต DEV แล้ว Scan ใหม่ก่อน Mix เพราะ CSV เก่าเป็น URI อยู่ เก็บ history เดิมไว้ ไม่แตะ source EPS หรือไฟล์หลัก ดู CHANGELOG/HANDOFF
+
+### ISSUE-CSV-STATE — Scan/Mix ไม่มีแผนและสถานะล่าสุดที่ใช้ต่อข้ามรอบ
+
+- วันที่: 2026-12-21; สถานะ: รอยืนยันผล
+- อาการ/เงื่อนไข: รุ่นก่อน Scan เขียน logs แต่ไม่เก็บแผนที่ Mix โหลดต่อได้ Mix สแกน/วางแผนใหม่ทุกครั้ง ไม่มี detail/history CSV ตามคำขอ
+- สาเหตุยืนยัน: plan เป็นตัวแปรภายใน run และไม่มี CSV persistence ใน DEV 0.1.8
+- วิธีแก้: DEV 0.1.9 เพิ่ม CSV รายช่อง source/output พร้อม plan mapping, preflight ตรวจแผนเก่า, อ่านสอง CSV ก่อนทุก update, ตรวจ unexpected detail edit และเก็บ history ก่อน replace detail ด้วย temp/backup
+- แนวทางที่ลองและผล: mock พบ File.rename เปลี่ยน path ของ File object จน store ชี้ .bak และ verification update หา output ไม่เจอ; แก้ csvReplace ให้ใช้ File object ใหม่สำหรับ rename โดยคง path ใน store ผล regression ผ่าน ไม่มีการใช้วิธี rename object ของ store ต่อ
+- หลักฐาน: `node tests/a1-dev-tests.js` ผ่าน 102 mock checks รวม original behavior, CSV quoting/Unicode, stale plan, history preservation, corruption, missing history, external edit, history write failure และ detail replacement rollback
+- ข้อจำกัด: history เป็น write-ahead อาจมี snapshot ที่ยังไม่ commit ลง detail หากขัดจังหวะ; ไม่มี transaction ข้าม CSV/EPS ไม่มี multi-writer lock และไม่ resume; .tmp/.bak ค้างหยุดให้ตรวจ recovery; source rows ยังสะท้อนต้นฉบับที่ไม่ได้ save
+- ไฟล์/ฟังก์ชัน: EPS MiXXX-0.1-DEV.jsx — csvRead/csvReplace/csvCommit/csvPlan/csvStatus/run; tests/a1-dev-tests.js
+- ถัดไป: ทดสอบ Scan/Mix และไฟล์ recovery ใน Illustrator จริงก่อนยืนยัน/นำเข้าไฟล์หลัก ดู CHANGELOG.md และ HANDOFF.md
+
 ### ISSUE-003 — ลบ artwork ช่องว่างโดยไม่แตะเลเยอร์ล็อก
 
 - วันที่: 2026-12-16; สถานะ: รอยืนยันผล

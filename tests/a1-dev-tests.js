@@ -2,12 +2,13 @@
 // Or cscript //nologo tests\a1-dev-tests.js when Windows Script Host is enabled.
 var code;
 if (typeof require==="function") {
-    code=require("fs").readFileSync("OrderAdjustment-A1-DEV.jsx","utf8");
+    var csvMix=process.argv.indexOf("--csv-mix")>=0;
+    code=require("fs").readFileSync(csvMix?"EPS MiXXX-CSV-Mix-DEV.jsx":"EPS MiXXX-0.1-DEV.jsx","utf8");
     var WScript={Echo:function(value){console.log(value);}};
 } else {
     var stream=new ActiveXObject("ADODB.Stream");
     stream.Type=2; stream.Charset="utf-8"; stream.Open();
-    stream.LoadFromFile("OrderAdjustment-A1-DEV.jsx");
+    stream.LoadFromFile("EPS MiXXX-0.1-DEV.jsx");
     code=stream.ReadText(); stream.Close();
 }
 var statusUpdates=[];
@@ -26,6 +27,7 @@ var api;
 code=code.replace(/^\uFEFF/,"").replace(/^#target[^\r\n]*/,"");
 code=code.replace("    dialog.show();","api={plan:planConsolidation,identify:identify,inspect:inspect,backgrounds:backgrounds,clear:clearEmptySlots,finish:finalizeBackgrounds,transfer:transfer,timestamp:timestamp,log:log,stage:stage,setLogs:function(a,b){activeDebug=a;activeReport=b;},getStep:function(){return currentStep;},run:function(mode){source.text='/source';output.text='/destination';run(mode);}};");
 code=code.replace("api={plan:","api={compact:compactRetained,plan:");
+code=code.replace('api={compact:', 'api={removeConsumed:removeSourceItems,csvRead:csvRead,csvText:csvText,csvCommit:csvCommit,csvStatus:csvStatus,compact:');
 eval(code);
 var checks=0;
 function ok(value,label){if(!value) throw new Error(label);checks++;}
@@ -114,11 +116,19 @@ ok(broken.closed===1,"write failure still closes file");
 api.setLogs(null,null);
 // Exercise the run coordinator and exact output layout with in-memory File/Folder mocks.
 var files={},outputs={},alerts=[],opened=0,failOpen=false,menuCommands=[],inputNames=["A.eps"],docFactory=function(){return fixture(false).doc;};
-function Folder(path){this.fullName=this.fsName=path;this.exists=true;this.layers=[];}
+var uriPaths=false;
+function nativePath(path){return path.replace(/^~\/Source%20EPS/,"/source").replace(/^~\/Output%20EPS/,"/destination");}
+function uriPath(path){return uriPaths?path.replace(/^\/source/,"~/Source%20EPS").replace(/^\/destination/,"~/Output%20EPS"):path;}
+function Folder(path){this.fsName=nativePath(path);this.fullName=uriPath(this.fsName);this.exists=true;this.layers=[];}
 Folder.prototype.create=function(){return true;};
 Folder.prototype.getFiles=function(){var list=[];if(this.fsName==="/source")for(var k=0;k<inputNames.length;k++)list.push(new File("/source/"+inputNames[k]));return list;};
-function File(path){this.fullName=this.fsName=path;this.name=path.slice(path.lastIndexOf("/")+1);this.parent=new Folder(path.slice(0,path.lastIndexOf("/")));}
-File.prototype.open=function(){if(!files[this.fsName]) files[this.fsName]=[];return true;};
+function File(path){path=nativePath(path);this.fsName=path;this.fullName=uriPath(path);this.name=path.slice(path.lastIndexOf("/")+1);this.parent=new Folder(path.slice(0,path.lastIndexOf("/")));}
+Object.defineProperty(File.prototype,'exists',{get:function(){return Object.prototype.hasOwnProperty.call(files,this.fsName)||Object.prototype.hasOwnProperty.call(outputs,this.fsName);}});
+File.prototype.open=function(mode){if(mode==='r')return this.exists;if(mode==='w'||!files[this.fsName])files[this.fsName]=[];return true;};
+File.prototype.read=function(){return files[this.fsName].join('\n');};
+File.prototype.write=function(text){files[this.fsName].push(text);return true;};
+File.prototype.rename=function(name){var path=this.parent.fsName+'/'+name;if(files[path])return false;files[path]=files[this.fsName];delete files[this.fsName];this.fsName=path;this.fullName=uriPath(path);this.name=name;return true;};
+File.prototype.remove=function(){delete files[this.fsName];return true;};
 File.prototype.writeln=function(line){files[this.fsName].push(line);return true;};
 File.prototype.close=function(){};
 function EPSSaveOptions(){}
@@ -131,14 +141,40 @@ var app={documents:[],coordinateSystem:5,userInteractionLevel:6,executeMenuComma
  d.name=file.name;d.close=function(){opened--;};d.saveAs=function(result){outputs[result.fsName]=d;};
  return d;
 }};
-api.run(1);
+if(csvMix) {
+    [0,1,2,3].forEach(function(incomingCapacity){
+        files={};outputs={};alerts=[];inputNames=["A.eps","B.eps"];
+        var mixing=false,reads=[];
+        docFactory=function(file){
+            var f=fixture(false);
+            if(mixing) reads.push(file.name);
+            f.work.pageItems[0].contents=file.name==="B.eps" || incomingCapacity<2 ? "11111111111111" : "";
+            f.empty.pageItems[0].contents=(file.name==="B.eps" && incomingCapacity!==3) || incomingCapacity===0 ? "22222222222222" : "";
+            return f.doc;
+        };
+        api.run(3);mixing=true;
+        Object.keys(files).filter(function(path){return /-debug.txt$/.test(path);}).forEach(function(path){delete files[path];});
+        var discover=Folder.prototype.getFiles;
+        Folder.prototype.getFiles=function(){throw Error("unexpected discovery");};
+        api.run(1);Folder.prototype.getFiles=discover;
+        var partial=incomingCapacity===1;
+        ok(/Saved: [12]/.test(alerts.pop()),"CSV Mix completes");
+        ok(reads.join(",")===(partial?"A.eps,B.eps,B.eps":"A.eps,B.eps"),"only targets and needed donors opened");
+        var counts=Object.keys(outputs).sort().map(function(path){return api.inspect(outputs[path]).filter(function(s){return s.used;}).length;});
+        ok(counts.join(",")===(partial?"2,1":incomingCapacity===3?"1":incomingCapacity===2?"2":"2,2"),"all mapped pieces reach the correct output");
+        ok(!Object.keys(files).some(function(path){return /-debug.txt$/.test(path) && /RESOLVE_OID/.test(files[path].join("\n"));}),"Mix skips OID resolution");
+    });
+    console.log("PASS "+checks+" checks (CSV Mix mock)");
+    process.exit(0);
+}
+api.run(3);alerts=[];menuCommands=[];statusUpdates=[];for(var logKey in files)if(/\/logs\//.test(logKey))delete files[logKey];api.run(1);
 var debugPath="",masterPath="",outputPath="",logCount=0;
 for(var path in files){if(/\/logs\//.test(path))logCount++;if(/-debug\.txt$/.test(path)) debugPath=path;if(/-Master log\.txt$/.test(path)) masterPath=path;}
 for(path in outputs) outputPath=path;
 ok(logCount===2 && /^\/destination\/logs\/MiXXX[0-9]+-debug\.txt$/.test(debugPath) && /^\/destination\/logs\/MiXXX[0-9]+-Master log\.txt$/.test(masterPath),"exactly two logs at requested paths");
 ok(/^\/destination\/EPS-MiXXX-[0-9]+\/A\.eps$/.test(outputPath),"requested EPS folder and filename");
 var joined=files[debugPath].join("\n"),masterText=files[masterPath].join("\n");
-ok(joined.indexOf("Version=0.1.8")>=0 && masterText.indexOf("Version=0.1.8")>=0,"both logs include version");
+ok(joined.indexOf("Version=0.1.11")>=0 && masterText.indexOf("Version=0.1.11")>=0,"both logs include version");
 ok(menuCommands.length===3,"fit applied to scan, target and reopened output");
 ok(menuCommands.join(",")==="fitin,fitin,fitin","view command only fits; never restores zoom");
 ok(joined.indexOf("START | FIT_ARTBOARD")>=0 && masterText.indexOf("PASS | FIT_ARTBOARD")>=0,"fit operation logged");
@@ -166,8 +202,8 @@ ok(api.plan([{capacity:8,used:[]},{capacity:8,used:[]}]).length===0,"zero work c
 plan=api.plan([{capacity:2,used:[]},{capacity:2,used:[0,1]}]);
 ok(plan.length===1 && plan[0].source===0 && plan[0].filled===2,"empty first template receives later work");
 files={};outputs={};alerts=[];statusUpdates=[];failOpen=false;inputNames=["A.eps","B.eps"];
-docFactory=function(file){var f=fixture(false);f.work.pageItems[0].contents=file.name==="A.eps"?"11111111111111":"22222222222222";if(file.name==="B.eps")f.empty.pageItems[0].contents="33333333333333";return f.doc;};
-api.run(1);
+docFactory=function(file){var f=fixture(false);if(file.name==="B.eps")group("hidden-art",f.work,[5,90,90,10]).hidden=true;f.work.pageItems[0].contents=file.name==="A.eps"?"11111111111111":"22222222222222";if(file.name==="B.eps")f.empty.pageItems[0].contents="33333333333333";return f.doc;};
+api.run(3);alerts=[];menuCommands=[];statusUpdates=[];api.run(1);
 var first=null,second=null;
 for(path in outputs){if(/A\.eps$/.test(path))first=outputs[path];if(/B\.eps$/.test(path))second=outputs[path];}
 ok(!!first && !!second && alerts[0].indexOf("Saved: 2")>=0,"two-file Mix completes after partial donor consumption");
@@ -192,7 +228,7 @@ ok(/Frame W x H: 3\.53 x 3\.53 cm/.test(statusHistory)
 files={};api.run(3);
 var scanFiles=0;
 for(path in files) scanFiles++;
-ok(scanFiles===2 && /Saved: 0/.test(alerts[1]),"Scan leaves Frame Data and EPS creation to Mix");
+ok(scanFiles===4 && /Saved: 0/.test(alerts[1]),"Scan leaves Frame Data and EPS creation to Mix");
 f=fixture(true);f.work.pageItems[0].contents="";f.empty.pageItems[0].contents="44444444444444";
 s=api.inspect(f.doc,true);var bg0=s[0].upperBG,bg1=s[1].upperBG;
 api.clear(s);api.compact(s,[1]);
@@ -220,4 +256,90 @@ var badItem=group("bad",donorFixture.name,[5,90,90,10]);badItem.duplicate=functi
 donorSlots[0].items.unshift({item:badItem,route:[donorFixture.name]});
 throws(function(){api.transfer(donorSlots[0],destSlots[1],targetFixture.doc);},"later object copy failure aborts transfer");
 ok(!donorFixture.work.removed && !badItem.removed && donorSlots[0].used,"all originals retained until every object has copied and positioned successfully");
+// CSV workflow, corruption and write safety.
+files={};outputs={};alerts=[];inputNames=['A.eps'];failOpen=false;
+api.run(1);
+ok(/Scan first/.test(alerts[0]) && Object.keys(outputs).length===0,'Mix requires persisted Scan');
+api.run(3);
+var detailFile=new File('/destination/MiXXX_detail.csv'),historyFile=new File('/destination/MiXXX_history.csv');
+var detail=api.csvRead(detailFile),history=api.csvRead(historyFile);
+ok(detail.length===4 && detail[0][3]==='occupied' && detail[1][3]==='empty','Scan records every source slot');
+ok(detail[2][3]==='planned' && detail[2][8]==='/source/A.eps' && detail[2][9]==='1','Scan persists source-to-output plan');
+ok(detail[0][4].length===19 && detail[0][2]==='11111111111111','CSV includes OID and Bangkok update time');
+ok(Object.keys(outputs).length===0 && history.length===detail.length,'Scan creates CSVs without EPS');
+var originalPlan=detail[0][6];
+inputNames.push('B.eps');api.run(1);
+ok(/Scan again/.test(alerts[alerts.length-1]) && Object.keys(outputs).length===0,'stale source set rejected before creating output');
+inputNames=['A.eps'];
+api.run(1);
+detail=api.csvRead(detailFile);history=api.csvRead(historyFile);
+ok(detail[2][3]==='verified' && detail[3][3]==='verified_empty','detail tracks verified occupied and empty output slots');
+ok(history.some(function(row){return row[3]==='mixing';}) && history.some(function(row){return row[3]==='verified';}),'history retains intermediate and final states');
+var outputCount=Object.keys(outputs).length;api.run(1);
+ok(/Scan again/.test(alerts[alerts.length-1]) && Object.keys(outputs).length===outputCount,'completed plan cannot execute twice');
+var historyCount=api.csvRead(historyFile).length;api.run(3);
+ok(api.csvRead(historyFile).length>historyCount,'rescan preserves history');
+var store={detail:detailFile,history:historyFile,expected:api.csvText(api.csvRead(detailFile))};
+var changed=api.csvRead(detailFile);changed[0][0]='\u0e44\u0e17\u0e22,"quoted"\nfile.eps';
+api.csvCommit(store,changed);
+ok(api.csvRead(detailFile)[0][0]===changed[0][0],'CSV roundtrips Unicode, commas, quotes and newlines');
+var priorDetail=files[detailFile.fsName].slice(0), priorHistory=files[historyFile.fsName].slice(0);
+files[detailFile.fsName]=['broken'];
+throws(function(){api.csvCommit(store,changed);},'malformed detail rejected before write');
+ok(files[historyFile.fsName].join('')===priorHistory.join(''),'corrupt detail leaves history untouched');
+files[detailFile.fsName]=priorDetail;
+var external=api.csvRead(detailFile);external[0][3]='external';files[detailFile.fsName]=[api.csvText(external)];
+throws(function(){api.csvCommit(store,changed);},'concurrent detail edit detected');
+ok(api.csvRead(detailFile)[0][3]==='external','external detail edit is not overwritten');
+files[detailFile.fsName]=priorDetail;
+var originalRename=File.prototype.rename;
+File.prototype.rename=function(name){if(/MiXXX_detail.csv.tmp$/.test(this.fsName))return false;return originalRename.call(this,name);};
+changed=api.csvRead(detailFile);changed[0][3]='new';
+throws(function(){api.csvCommit(store,changed);},'detail replacement failure reported');
+ok(files[detailFile.fsName].join('')===priorDetail.join(''),'failed replacement restores previous detail');
+File.prototype.rename=originalRename;
+files={};outputs={};alerts=[];api.run(3);
+var savedHistory=files[historyFile.fsName];delete files[historyFile.fsName];api.run(1);
+ok(/Missing MiXXX_history/.test(alerts[alerts.length-1]) && Object.keys(outputs).length===0,'missing history blocks Mix before EPS writes');
+files[historyFile.fsName]=savedHistory;
+var baseFactory=docFactory;docFactory=function(file){var d=baseFactory(file);d.textFrames[0].contents='99999999999999';return d;};api.run(1);
+ok(/Scan again/.test(alerts[alerts.length-1]) && Object.keys(outputs).length===0,'changed source OID invalidates Scan plan');
+docFactory=baseFactory;
+var originalWrite=File.prototype.write;
+File.prototype.write=function(value){if(/MiXXX_history.csv.tmp$/.test(this.fsName))return false;return originalWrite.call(this,value);};
+var detailBefore=files[detailFile.fsName].join('');api.run(1);
+ok(files[detailFile.fsName].join('')===detailBefore && Object.keys(outputs).length===0,'history write failure prevents detail changes and output saves');
+File.prototype.write=originalWrite;
+files={};outputs={};alerts=[];inputNames=['A,quoted".eps'];api.run(3);api.run(1);
+ok(/Saved: 1/.test(alerts[alerts.length-1]),'Scan and Mix handle quoted filenames end to end');
+files={};outputs={};alerts=[];uriPaths=true;inputNames=['sub/A.eps','sub/B.eps'];
+api.run(3);
+var uriDetail=api.csvRead(new File('/destination/MiXXX_detail.csv'));
+ok(uriDetail.some(function(row){return row[5]==='output' && row[0].indexOf('/destination/EPS-MiXXX-')===0;}),'Scan stores native output paths when fullName uses tilde and encoded spaces');
+ok(new File('/destination/test.eps').fullName!==new File('/destination/test.eps').fsName,'regression fixture distinguishes URI fullName from native fsName');
+api.run(1);
+ok(/Saved: 2/.test(alerts[alerts.length-1]),'URI/native path differences permit first output and later donor output');
+uriDetail=api.csvRead(new File('/destination/MiXXX_detail.csv'));
+ok(uriDetail.filter(function(row){return row[5]==='output';}).every(function(row){return /^verified/.test(row[3]);}),'CSV status lookup verifies all outputs with URI/native differences');
+ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(uriDetail[0][4]),'update_time has no timestamp brackets');
+uriPaths=false;
+var protectedFixture=fixture(false);
+protectedFixture.work.pageItems[0].contents='';
+group('hidden-child',protectedFixture.work,[5,90,90,10]).hidden=true;
+var protectedSlots=api.inspect(protectedFixture.doc,true);
+api.clear(protectedSlots);
+ok(!protectedFixture.work.removed,'ordinary empty-slot clearing still preserves groups with hidden descendants');
+protectedFixture=fixture(false);
+group('locked-child',protectedFixture.work,[5,90,90,10]).locked=true;
+protectedSlots=api.inspect(protectedFixture.doc,true);
+api.removeConsumed(protectedSlots[0]);
+ok(protectedFixture.work.removed && !api.inspect(protectedFixture.doc)[0].used,'consumed job removal includes locked descendants like donor cut');
+files={};outputs={};alerts=[];inputNames=['A.eps','B.eps'];
+var normalFactory=docFactory,bOpens=0;
+docFactory=function(file){var d=normalFactory(file);if(file.name==='B.eps' && ++bOpens===4)d.layers[1].pageItems[0].remove=function(){};return d;};
+api.run(3);api.run(1);
+ok(/Target slot not cleared as planned: #1/.test(alerts[alerts.length-1]) && Object.keys(outputs).length===1,'no-op removal is caught before saving overlapping next output');
+var guardLog='';for(var guardPath in files)if(/-debug.txt$/.test(guardPath))guardLog+=files[guardPath].join('\n');
+ok(guardLog.indexOf('FAIL | VERIFY_CLEARED_SLOTS')>=0 && guardLog.indexOf('START | COMPACT_SLOT')<0,'failed clearance check prevents retained jobs from shifting');
+docFactory=normalFactory;
 WScript.Echo("PASS "+checks+" checks (mock Illustrator objects; not Illustrator integration)");

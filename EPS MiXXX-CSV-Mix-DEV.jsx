@@ -1,0 +1,957 @@
+#target illustrator
+// ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
+var GC_CONFIG = {
+    projectName: "EPS MiXXX CSV Mix",
+    version: "0.1.12",
+    cutLayer: "CutLine",
+    minimumHeightCm: 0.6,
+    // ค่าความคลาดเคลื่อน (หน่วย pt)
+    tolerancePt: 0.1,
+    rowTolerancePt: 1
+};
+
+(function () {
+    var cfg = GC_CONFIG, 
+        tol = cfg.tolerancePt;
+    var dialog = new Window("dialog", cfg.projectName + " v" + cfg.version);
+    // สร้างช่องเลือกโฟลเดอร์พร้อมปุ่ม Browse สำหรับหน้าต่าง ScriptUI
+    function folderRow(label) {
+        var row = dialog.add("group");
+        row.add("statictext", undefined, label);
+        var field = row.add("edittext", undefined, "");
+        field.characters = 40;
+        row.add("button", undefined, "Browse").onClick = function () {
+            var folder = Folder.selectDialog(label);
+            if (folder) field.text = folder.fsName;
+        };
+        return field;
+    }
+    var source = folderRow("Source EPS"), output = folderRow("Destination");
+    var buttons = dialog.add("group");
+    buttons.add("button", undefined, "Scan").onClick = function () { run(3); };
+    buttons.add("button", undefined, "Start [ Mix ]").onClick = function () { run(1); };
+    buttons.add("button", undefined, "Close", {name:"cancel"}).onClick = function () { dialog.close(0); };
+    var status = dialog.add("panel", undefined, "Status");
+    status.alignment = "fill";
+    status.alignChildren = "left";
+    var progressText = status.add("statictext", undefined, "Frame W x H: - cm | Mix: 0 / -");
+    var fileText = status.add("statictext", undefined, "Ready", {truncate:"middle"});
+    fileText.characters = 68;
+    progressText.characters = 68;
+    // หยุดการทำงานและส่งรายละเอียดข้อผิดพลาดไปยังส่วนบันทึก log
+    function fail(message) { throw new Error(message); }
+    // เตรียมโฟลเดอร์ย่อยสำหรับเก็บผลลัพธ์หรือไฟล์ log
+    function childFolder(parent, name) {
+        var folder = new Folder(parent.fullName + "/" + name);
+        if (!folder.exists && !folder.create()) fail("Cannot create " + folder.fsName);
+        return folder;
+    }
+    // ค้นทุกระดับ โดยข้าม Destination และ folder alias เพื่อไม่วนซ้ำหรืออ่านผลลัพธ์เก่า
+    function collectEPS(folder, destination, files) {
+        if (folder.fsName.toLowerCase() === destination.fsName.toLowerCase()) return;
+        var entries = folder.getFiles();
+        for (var i=0;i<entries.length;i++) {
+            var entry = entries[i];
+            if (entry instanceof Folder) {
+                if (!entry.alias) collectEPS(entry,destination,files);
+            } else if (entry instanceof File && /\.eps$/i.test(entry.name)) files.push(entry);
+        }
+    }
+    // คงโครงสร้างโฟลเดอร์ต้นทางเพื่อให้ EPS ชื่อซ้ำต่างโฟลเดอร์ไม่เขียนทับกัน
+    function outputFile(root, sourceFolder, file) {
+        return new File(root.fullName+"/"+file.fullName.substring(sourceFolder.fullName.length+1));
+    }
+    function resultFile(root, sourceFolder, file) {
+        var relative = file.fullName.substring(sourceFolder.fullName.length+1);
+        var parts = relative.split("/"), parent = root;
+        for (var i=0;i<parts.length-1;i++) parent=childFolder(parent,parts[i]);
+        return outputFile(root,sourceFolder,file);
+    }
+    var activeDebug=null, activeReport=null, currentStep="", currentFile="";
+    function pad(n) {return n<10?"0"+n:String(n);}
+    // Fixed Bangkok time, independent of the workstation timezone.
+    function timestamp(date) {
+        var d=new Date(date.getTime()+7*60*60*1000);
+        return "["+d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())+
+            " "+pad(d.getUTCHours())+":"+pad(d.getUTCMinutes())+":"+pad(d.getUTCSeconds())+"] ";
+    }
+    function trace(state,name,detail,master) {
+        var line=state+" | "+name+(detail?" | "+detail:"");
+        if (activeDebug) log(activeDebug,line);
+        if (master && activeReport) log(activeReport,line);
+    }
+    function stage(name,detail,action,master) {
+        var previous=currentStep, tick=new Date().getTime();
+        currentStep=name+(detail?" | "+detail:"");
+        trace("START",name,detail,master);
+        try {
+            var result=action();
+            trace("PASS",name,(detail?detail+" | ":"")+"Elapsed="+seconds(tick),master);
+            currentStep=previous;
+            return result;
+        } catch (e) {
+            try {trace("FAIL",name,(detail?detail+" | ":"")+e.message+" | Elapsed="+seconds(tick),true);} catch (ignored) {}
+            throw e;
+        }
+    }
+    // Each line is flushed by closing the file before the next Illustrator call.
+    function log(file, line) {
+        var lines=String(line).split(/\r\n|\r|\n/), prefix=timestamp(new Date()), rows=[];
+        for (var i=0;i<lines.length;i++) if (lines[i]) rows.push(prefix+lines[i]);
+        writeLines(file,rows);
+    }
+    function writeLines(file,rows) {
+        file.encoding = "UTF-8";
+        if (!file.open("a")) fail("Cannot open " + file.fsName);
+        try {
+            for (var i=0;i<rows.length;i++)
+                if (!file.writeln(rows[i])) fail("Cannot write " + file.fsName);
+        }
+        finally { file.close(); }
+    }
+    // แปลงเวลาที่ผ่านไปเป็นวินาที โดยแสดงทศนิยมสองตำแหน่ง
+    function seconds(start) { return ((new Date().getTime()-start)/1000).toFixed(2) + " s"; }
+    // เทียบค่าพิกัดหรือขนาดโดยยอมให้คลาดเคลื่อนตาม config
+    function near(a,b) { return Math.abs(a-b) <= tol; }
+    // ตรวจเส้นปิดสี่จุดที่มีพื้นที่เท่ากับกรอบขอบเขต เพื่อคัดรูปสี่เหลี่ยม
+    function rectangle(p) {
+        if (!p.closed || p.pathPoints.length !== 4) return false;
+        var b=p.geometricBounds;
+        var area=(b[2]-b[0])*(b[1]-b[3]);
+        return area>0 && Math.abs(Math.abs(p.area)-area)<=Math.max(0.001,area*0.000001);
+
+    }
+    // ตรวจว่าวัตถุอยู่ภายในเลเยอร์ CutLine ตามชื่อที่ตั้งไว้ใน config
+    function onCut(item) {
+        for (var p=item.parent;p && p.typename!=="Document";p=p.parent)
+            if (p.typename==="Layer" && p.name===cfg.cutLayer) return true;
+        return false;
+    }
+    // หาช่องที่ครอบขอบเขตวัตถุทั้งหมด และแจ้งข้อผิดพลาดเมื่อจับคู่ได้หลายช่อง
+    function owner(b, slots) {
+        var match=-1;
+        for (var i=0;i<slots.length;i++) {
+            var s=slots[i].b;
+            if (b[0]>=s[0]-tol && b[2]<=s[2]+tol && b[1]<=s[1]+tol && b[3]>=s[3]-tol) {
+                if (match!==-1) fail("Overlapping slots");
+                match=i;
+            }
+        }
+        return match;
+    }
+    // ตรวจว่าขอบเขตวัตถุซ้อนทับพื้นที่ช่องเกินค่าคลาดเคลื่อนหรือไม่
+    function overlaps(b,s) {
+        return Math.min(b[2],s[2])-Math.max(b[0],s[0])>tol &&
+               Math.min(b[1],s[1])-Math.max(b[3],s[3])>tol;
+    }
+    // หาขอบเขตกลุ่มโดยใช้กรอบ clipping mask และรวมขอบเขตของกลุ่มย่อย
+    function clippedBounds(item) {
+        if (item.typename!=="GroupItem") return item.geometricBounds;
+        var union=null;
+        for (var i=0;i<item.pageItems.length;i++) {
+            var child=item.pageItems[i];
+            if (item.clipped) {
+                if (child.clipping || (child.typename==="CompoundPathItem" && child.pathItems.length && child.pathItems[0].clipping)) return child.geometricBounds;
+                continue;
+            }
+            var b=clippedBounds(child);
+            union=union ? [Math.min(union[0],b[0]),Math.max(union[1],b[1]),Math.max(union[2],b[2]),Math.min(union[3],b[3])] : b;
+        }
+        return union || item.geometricBounds;
+    }
+    // OID เป็นข้อมูลประกอบเท่านั้น เก็บเป็น string เพื่อรักษาศูนย์นำหน้า
+    function validOID(s) {
+        return s.length>=14 && s.length<=19 && /^[a-z0-9]*[0-9][a-z0-9]*$/i.test(s);
+    }
+    function decodeBC(tf) {
+        var raw=tf.contents, a=[], i, v, sum, result="", shift=false;
+        for (i=0;i<tf.characters.length;i++) {
+            var font=tf.characters[i].characterAttributes.textFont;
+            if (font.family!=="Libre Barcode 128 Text" || font.style!=="Regular") fail("font");
+        }
+        for (i=0;i<raw.length;i++) {
+            v=raw.charCodeAt(i);
+            if (v>=32 && v<=126) a.push(v-32);
+            else if (v===194) a.push(0);
+            else if (v>=195 && v<=206) a.push(v-100);
+            else fail("symbol");
+        }
+        var end=a.length-2, set=a[0]-103;
+        if (end<2 || set<0 || set>2 || a[end+1]!==106) fail("format");
+        sum=a[0];
+        for (i=1;i<end;i++) {
+            v=a[i];
+            sum+=i*v;
+            if (v>102 || (shift && v>95)) fail("code");
+            if (set===2 && v<100) result+=(v<10?"0":"")+v;
+            else if (v<=95) {
+                var effective=shift?1-set:set;
+                result+=String.fromCharCode(effective===0 && v>=64?v-64:v+32);
+                shift=false;
+            } else if (v===98) shift=true;
+            else if (v===99) set=2;
+            else if (v===100 && set!==1) set=1;
+            else if (v===101 && set!==0) set=0;
+            else fail("unsupported control");
+        }
+        if (shift || sum%103!==a[end] || !validOID(result)) fail("invalid barcode");
+        return result;
+    }
+    function resolveOID(work) {
+        var value="", bars=[], i, tf, s;
+        try {
+            for (i=0;i<work.texts.length;i++) {
+                tf=work.texts[i];
+                if (/[-_]BC$/i.test(tf.name)) {
+                    if (/^N[0-9]+$/.test(work.group.name) &&
+                        tf.name.slice(0,-3).toUpperCase()===work.group.name) bars.push(tf);
+                    continue;
+                }
+                s=tf.contents.replace(/^\s+|\s+$/g,"");
+                if (!validOID(s)) continue;
+                if (value && value!==s) return {status:"conflict"};
+                value=s;
+            }
+            if (value) return {status:"text",oid:value};
+            for (i=0;i<bars.length;i++) {
+                s=decodeBC(bars[i]);
+                if (value && value!==s) return {status:"conflict"};
+                value=s;
+            }
+            return value?{status:"barcode",oid:value}:{status:"missing"};
+        } catch (e) {return {status:"read_or_barcode_error"};}
+    }
+    // ใช้กลุ่ม N ที่ใกล้ที่สุดภายใน Name เท่านั้น
+    function workGroup(tf) {
+        for (var p=tf.parent;p && p.typename!=="Layer";p=p.parent) {
+            if (/^N[0-9]+$/.test(p.name)) return p;
+        }
+        return null;
+    }
+    function nameLayer(parent) {
+        for (var i=0;i<parent.layers.length;i++) {
+            var layer=parent.layers[i];
+            if (layer.name==="Name") return layer;
+            var found=nameLayer(layer);
+            if (found) return found;
+        }
+        return null;
+    }
+    function inside(item,container) {
+        for (var p=item;p && p.typename!=="Document";p=p.parent)
+            if (p===container) return true;
+        return false;
+    }
+    function identify(doc,slots,skipOID) {
+        var works=[], i, j, tf, group, work, container=nameLayer(doc);
+        if (!container) fail("Missing Name layer");
+        for (i=0;i<doc.textFrames.length;i++) {
+            tf=doc.textFrames[i];
+            if (!inside(tf,container)) continue;
+            group=workGroup(tf);
+            if (!group) continue;
+            for (j=0;j<works.length && works[j].group!==group;j++) {}
+            if (j===works.length) works.push({group:group,texts:[],anchor:null});
+            work=works[j];
+            work.texts.push(tf);
+            if (/[-_]A1$/i.test(tf.name) &&
+                tf.name.slice(0,-3).toUpperCase()===group.name && !work.anchor) work.anchor=tf;
+        }
+        var roots=[];
+        for (i=0;i<works.length;i++) {
+            work=works[i];
+            if (!work.anchor) continue;
+            trace("START","MAP_A1","Group="+work.group.name+" | Anchor="+work.anchor.name,false);
+            var b=work.anchor.geometricBounds, index=-1;
+            for (j=0;j<4;j++) if (typeof b[j]!=="number" || !isFinite(b[j])) fail("Invalid A1 bounds");
+            var x=(b[0]+b[2])/2, y=(b[1]+b[3])/2;
+            for (j=0;j<slots.length;j++) {
+                var s=slots[j].b;
+                if (x>=s[0] && x<s[2] && y<=s[1] && y>s[3]) {
+                    if (index>=0) fail("Overlapping slots for "+work.anchor.name);
+                    index=j;
+                }
+            }
+            if (index<0) fail("A1 outside slots: "+work.anchor.name);
+            if (slots[index].anchorGroup) fail("Multiple A1 groups in slot #"+(index+1));
+            slots[index].anchorGroup=work.group;
+            slots[index].used=work.anchor.contents.replace(/^\s+|\s+$/g,"").length>0;
+            if (!skipOID && slots[index].used) slots[index].info=stage("RESOLVE_OID","Group="+work.group.name,function(){return resolveOID(work);},false);
+            trace("PASS","MAP_A1","Group="+work.group.name+" | Slot="+(index+1)+" | Occupied="+slots[index].used,false);
+            var root=work.group;
+            while (root.parent.typename==="GroupItem") root=root.parent;
+            roots.push({item:root,index:index,group:work.group});
+        }
+        return roots;
+    }
+    // String escaping helper retained for compatibility.
+    function quote(s) {
+        return '"'+String(s).replace(/["\\\x00-\x1f]/g,function(c){
+            return "\\u"+("0000"+c.charCodeAt(0).toString(16)).slice(-4);
+        })+'"';
+    }
+    function recordFrames(file,event,result,slots,occupied,slotIndex) {
+        var line='{"event":'+quote(event)+',"output":'+quote(result.fsName)+
+            ',"occupied":'+occupied+',"empty":'+(slots.length-occupied)+',"capacity":'+slots.length;
+        if (event==="layout" || event==="verified") {
+            var frames=[];
+            for (var i=0;i<slots.length;i++)
+                frames.push('{"slot":'+(i+1)+',"boundsPt":['+slots[i].b.join(",")+'],"used":'+slots[i].used+'}');
+            line+=',"frames":['+frames.join(",")+']';
+        } else if (event==="filled") {
+            line+=',"slot":'+(slotIndex+1)+',"used":true';
+        }
+        var previous=currentStep;
+        currentStep="WRITE_FRAME_DATA | "+result.fsName;
+        writeLines(file,[line+'}']);
+        currentStep=previous;
+    }
+    function record(report,id,phase,eps,slots) {
+        var lines=[];
+        for (var i=0;i<slots.length;i++) if (slots[i].used) {
+            var info=slots[i].info;
+            lines.push("  #"+(i+1)+" OID="+(info.oid || "-")+" ("+info.status+")");
+        }
+        if (lines.length) {
+            log(report,phase+" | Run="+id+" | "+eps.fsName+"\n"+lines.join("\n"));
+        }
+    }
+    // These two background layers belong to the destination template, never a donor.
+    function backgroundKind(layer) {
+        if (/^L007-BG?$/i.test(layer.name)) return 7;
+        if (/^L002-BG?$/i.test(layer.name)) return 2;
+        return 0;
+    }
+    function editable(item) {
+        for (var p=item;p && p.typename!=="Document";p=p.parent)
+            if (p.locked || (p.typename==="Layer" ? !p.visible : p.hidden)) return false;
+        return true;
+    }
+    function backgrounds(doc,slots,requireFull) {
+        var upper=null, lower=null;
+        function find(parent) {
+            for (var i=0;i<parent.layers.length;i++) {
+                var l=parent.layers[i], kind=backgroundKind(l);
+                if (kind===7) {if (upper) fail("Duplicate L007 background layer"); upper=l;}
+                if (kind===2) {if (lower) fail("Duplicate L002 background layer"); lower=l;}
+                find(l);
+            }
+        }
+        find(doc);
+        slots.backgroundMode=upper || lower ? "L007/L002" : "ordinary";
+        if (!upper && !lower) return;
+        if (!upper || !lower) fail("Both L007-BG and L002-BG layers are required (also accepts -B)");
+        if (upper.parent!==lower.parent) fail("Background layers must share the same parent");
+        var seenUpper=false;
+        for (var order=0;order<upper.parent.layers.length;order++) {
+            if (upper.parent.layers[order]===upper) seenUpper=true;
+            if (upper.parent.layers[order]===lower && !seenUpper)
+                fail("Place L007 background above L002 background");
+        }
+        function map(layer,key) {
+            for (var i=0;i<layer.pageItems.length;i++) {
+                var item=layer.pageItems[i];
+                if (item.parent!==layer) continue;
+                if (item.typename!=="GroupItem") fail("Background must contain one Group per slot: "+layer.name);
+                var index=owner(clippedBounds(item),slots);
+                if (index<0) fail("Background group outside or crossing slots: "+layer.name);
+                if (slots[index][key]) fail("Multiple background groups in slot #"+(index+1));
+                if (!editable(item)) fail("Locked or hidden background: "+layer.name+" #"+(index+1));
+                slots[index][key]=item;
+            }
+            if (layer.layers.length) fail("Place per-slot groups directly in "+layer.name);
+        }
+        map(upper,"upperBG"); map(lower,"lowerBG");
+        for (var i=0;i<slots.length;i++)
+            if (!slots[i].lowerBG || ((requireFull || slots[i].used) && !slots[i].upperBG))
+                fail("Missing background in slot #"+(i+1));
+    }
+    function finalizeBackgrounds(slots) {
+        if (slots.backgroundMode!=="L007/L002") return 0;
+        var blanks=0;
+        for (var i=0;i<slots.length;i++) if (!slots[i].used) {
+            if (protectedContents(slots[i].upperBG)) fail("Protected L007 background in slot #"+(i+1));
+            slots[i].upperBG.remove();
+            blanks++;
+        }
+        return blanks;
+    }
+    function inspect(doc,collect,skipOID) {
+        trace("START","COLLECT_FRAMES","CutLayer="+cfg.cutLayer,false);
+        var slots=[], i;
+        for (i=0;i<doc.pathItems.length;i++) {
+            var path=doc.pathItems[i];
+            if (!onCut(path) || !rectangle(path)) continue;
+            var b=path.geometricBounds;
+            if (b[1]-b[3]>cfg.minimumHeightCm*72/2.54+0.000001) slots.push({b:b,used:false,items:[]});
+        }
+        if (!slots.length) fail("No eligible rectangles in " + cfg.cutLayer);
+        trace("PASS","COLLECT_FRAMES","Frames="+slots.length,false);
+        // Group rows against their topmost edge before sorting each row left to right.
+        slots.sort(function(a,b){return b.b[1]-a.b[1] || a.b[0]-b.b[0];});
+        var ordered=[], rowStart=0;
+        while (rowStart<slots.length) {
+            var rowEnd=rowStart+1, top=slots[rowStart].b[1];
+            while (rowEnd<slots.length && top-slots[rowEnd].b[1]<=cfg.rowTolerancePt) rowEnd++;
+            var row=slots.slice(rowStart,rowEnd);
+            row.sort(function(a,b){return a.b[0]-b.b[0] || b.b[1]-a.b[1];});
+            ordered=ordered.concat(row);
+            rowStart=rowEnd;
+        }
+        slots=ordered;
+        var roots=stage("IDENTIFY_A1","Frames="+slots.length,function(){return identify(doc,slots,skipOID);},false);
+        stage("MAP_BACKGROUNDS","Frames="+slots.length,function(){backgrounds(doc,slots,collect);},false);
+        if (!collect) return slots;
+        // ไล่เลเยอร์และเลเยอร์ย่อยเพื่อรวบรวมวัตถุของแต่ละช่องพร้อมเส้นทางเลเยอร์
+        function walk(layer, names) {
+            if (layer.name===cfg.cutLayer || backgroundKind(layer) || layer.locked || !layer.visible) return;
+            trace("START","COLLECT_LAYER","Layer="+layer.name,false);
+            var route=names.concat([layer]);
+            for (var n=0;n<layer.pageItems.length;n++) {
+                var obj=layer.pageItems[n];
+                if (obj.parent!==layer || obj.locked || obj.hidden) continue;
+                // เก็บ Barcode ที่ยื่นนอกกรอบไปกับกลุ่มงาน ห้ามย้ายกลุ่มครอบหลายงาน
+                var assigned=-1;
+                for (var r=0;r<roots.length;r++) if (roots[r].item===obj) {
+                    if (assigned>=0) fail("Multiple jobs in one wrapper: "+obj.name);
+                    assigned=roots[r].index;
+                    if (roots[r].group!==obj && owner(obj.geometricBounds,slots)!==assigned)
+                        fail("Wrapper crosses slot boundary: "+obj.name);
+                    roots[r].collected=true;
+                }
+                if (assigned>=0) {
+                    slots[assigned].items.push({item:obj,route:route});
+                    continue;
+                }
+                var bounds=obj.geometricBounds, index=owner(bounds,slots);
+                if (index<0 && obj.typename==="GroupItem") {bounds=clippedBounds(obj);index=owner(bounds,slots);}
+                if (index<0 && rectangleLikeBackground(obj,bounds,slots)) continue;
+                if (index>=0) slots[index].items.push({item:obj,route:route});
+                else for (var k=0;k<slots.length;k++) if (overlaps(bounds,slots[k].b)) fail("Artwork crosses slot boundary in " + layer.name+" ("+obj.typename+" "+obj.name+" "+bounds+")");
+            }
+            for (var l=0;l<layer.layers.length;l++) walk(layer.layers[l],route);
+            trace("PASS","COLLECT_LAYER","Layer="+layer.name,false);
+        }
+        for (i=0;i<doc.layers.length;i++) walk(doc.layers[i],[]);
+        for (i=0;i<roots.length;i++) if (!roots[i].collected)
+            fail("Locked or hidden A1 job: "+roots[i].group.name);
+        return slots;
+    }
+    // ตรวจพื้นหลังสี่เหลี่ยมที่ครอบทุกช่อง เพื่อใช้เป็นพื้นหลังของแผ่นปลายทาง
+    function rectangleLikeBackground(obj,b,slots) {
+        if (obj.typename!=="PathItem" || !rectangle(obj) || slots.length<2) return false;
+        for (var i=0;i<slots.length;i++) if (owner(slots[i].b,[{b:b}])<0) return false;
+        return true;
+    }
+    // ค้นหาหรือสร้างเลเยอร์ปลายทางตามเส้นทางและคุณสมบัติของเลเยอร์ต้นทาง
+    function layerFor(doc,route) {
+        var parent=doc;
+        for (var i=0;i<route.length;i++) {
+            var layer=null;
+            for (var j=0;j<parent.layers.length;j++) if (parent.layers[j].name===route[i].name) {
+                if (layer) fail("Duplicate layer name: "+route[i].name);
+                layer=parent.layers[j];
+            }
+            if (!layer) {
+                var sourceLayer=route[i], siblings=sourceLayer.parent.layers;
+                layer=parent.layers.add();
+                layer.name=sourceLayer.name;
+                layer.opacity=sourceLayer.opacity;
+                layer.blendingMode=sourceLayer.blendingMode;
+                layer.printable=sourceLayer.printable;
+                var above=null;
+                for (var n=0;n<siblings.length && siblings[n]!==sourceLayer;n++) {
+                    try {above=parent.layers.getByName(siblings[n].name);} catch (missing) {}
+                }
+                if (above) layer.move(above,ElementPlacement.PLACEAFTER);
+            }
+            if (layer.locked || !layer.visible) fail("Destination layer is locked or hidden: "+layer.name);
+            parent=layer;
+        }
+        return parent;
+    }
+    // เก็บสถานะเฉพาะเลเยอร์ที่แก้ไขได้ โดยไม่ปลดล็อกหรือเปิดเลเยอร์ที่ซ่อน
+    function unlockLayers(parent,locked) {
+        for (var i=0;i<parent.layers.length;i++) {
+            var l=parent.layers[i];
+            if (l.locked || !l.visible) continue;
+            locked.push({layer:l,locked:l.locked,visible:l.visible});
+            unlockLayers(l,locked);
+        }
+    }
+    // ลบเฉพาะองค์ประกอบที่มองเห็นและไม่ล็อกในช่องว่าง เก็บ CutLine และโครงสร้างเลเยอร์
+    function clearEmptySlots(slots) {
+        for (var s=0;s<slots.length;s++) {
+            if (slots[s].used) continue;
+            for (var i=slots[s].items.length-1;i>=0;i--) {
+                var item=slots[s].items[i].item;
+                if (!protectedContents(item)) item.remove();
+            }
+            slots[s].items=[];
+        }
+    }
+    function protectedContents(item) {
+        if (item.locked || item.hidden) return true;
+        if (item.typename==="GroupItem") {
+            for (var i=0;i<item.pageItems.length;i++)
+                if (protectedContents(item.pageItems[i])) return true;
+        }
+        return false;
+    }
+    // Cut semantics without clipboard: prepare every destination object first,
+    // then remove the original objects from the open donor document.
+    function transfer(from,to,doc) {
+        var i;
+        for (i=from.items.length-1;i>=0;i--) {
+            var entry=from.items[i], original=entry.item.geometricBounds;
+            var copy=stage("DUPLICATE_OBJECT","Object="+(i+1)+"/"+from.items.length+" | Name="+entry.item.name,function(){
+                return entry.item.duplicate(layerFor(doc,entry.route),ElementPlacement.PLACEATBEGINNING);
+            },false);
+            var actual=copy.geometricBounds;
+            stage("TRANSLATE_OBJECT","Object="+(i+1),function(){
+                copy.translate(original[0]+to.b[0]-from.b[0]-actual[0],original[1]+to.b[1]-from.b[1]-actual[1]);
+            },false);
+        }
+        removeSourceItems(from);
+    }
+    // Consumed jobs were copied with all descendants; remove them as a whole, just like donor cuts.
+    function removeSourceItems(from) {
+        for (var i=from.items.length-1;i>=0;i--) {
+            var sourceItem=from.items[i].item;
+            stage("REMOVE_SOURCE_OBJECT","Object="+(i+1)+"/"+from.items.length+" | Name="+sourceItem.name,function(){
+                sourceItem.remove();
+            },false);
+        }
+        from.items=[];
+        from.used=false;
+    }
+    // Consume later files in source-path order, including files that later become outputs.
+    // Slot indices always refer to the untouched source document.
+    function planConsolidation(sheets) {
+        var remaining=[], outputs=[], total=0, i,j;
+        for (i=0;i<sheets.length;i++) {
+            remaining[i]=sheets[i].used.slice(0);
+            total+=remaining[i].length;
+        }
+        if (!total) return outputs;
+        for (i=0;i<sheets.length && total>0;i++) {
+            if (i>0 && !remaining[i].length) continue;
+            var retained=remaining[i].slice(0), occupied=[], moves=[], filled=retained.length, donor=i+1;
+            for (j=0;j<retained.length;j++) occupied[j]=true;
+            remaining[i]=[];
+            for (j=0;j<sheets[i].capacity;j++) {
+                if (occupied[j]) continue;
+                while (donor<sheets.length && !remaining[donor].length) donor++;
+                if (donor===sheets.length) break;
+                moves.push({source:donor,from:remaining[donor].shift(),to:j});
+                occupied[j]=true;
+                filled++;
+            }
+            outputs.push({source:i,retained:retained,moves:moves,filled:filled});
+            total-=filled;
+        }
+        if (total!==0) fail("Consolidation plan lost pieces");
+        return outputs;
+    }
+    // Empty/consumed artwork is cleared first. Moving in ascending source order
+    // guarantees that each destination has already been vacated.
+    function compactRetained(slots,retained) {
+        for (var i=0;i<retained.length;i++) {
+            var index=retained[i];
+            if (index===i) continue;
+            var from=slots[index], to=slots[i];
+            if (to.used) fail("Compaction destination is occupied: #"+(i+1));
+            stage("COMPACT_SLOT","#"+(index+1)+" -> #"+(i+1),function(){
+                var dx=to.b[0]-from.b[0], dy=to.b[1]-from.b[1];
+                for (var j=0;j<from.items.length;j++) from.items[j].item.translate(dx,dy);
+            },true);
+            to.items=from.items; to.info=from.info; to.used=true;
+            from.items=[]; from.info=null; from.used=false;
+        }
+    }
+    // เริ่มงานแต่ละรอบภายใน dialog เดิม และคืนปุ่มหลังทำงานเสร็จ
+    var csvHeader=["filename","slot","OID","status","update_time","kind","plan_id","source_root","source_filename","source_slot","bounds","oid_status","source_signature"];
+    function csvText(rows) {
+        var lines=[csvHeader.join(",")];
+        for (var i=0;i<rows.length;i++) {
+            var cells=[];
+            for (var j=0;j<csvHeader.length;j++) cells.push('"'+String(rows[i][j]).replace(/"/g,'""')+'"');
+            lines.push(cells.join(","));
+        }
+        return lines.join("\r\n")+"\r\n";
+    }
+    function csvRead(file) {
+        if (!file.exists) return [];
+        file.encoding="UTF-8";
+        if (!file.open("r")) fail("Cannot read "+file.fsName);
+        var text;
+        try {text=file.read();if(file.error) fail("Cannot read "+file.fsName);} finally {file.close();}
+        text=text.replace(/^\uFEFF/,"");
+        var rows=[],row=[],cell="",quoted=false,ended=false;
+        for(var i=0;i<text.length;i++) {
+            var c=text.charAt(i);
+            if(quoted) {
+                if(c==='"') {if(text.charAt(i+1)==='"'){cell+='"';i++;}else {quoted=false;ended=true;}}
+                else cell+=c;
+            } else if(c==='"' && !cell && !ended) quoted=true;
+            else if(c==="," || c==="\r" || c==="\n") {
+                row.push(cell);cell="";ended=false;
+                if(c!==",") {rows.push(row);row=[];if(c==="\r" && text.charAt(i+1)==="\n")i++;}
+            } else {if(ended || c==='"') fail("Invalid CSV: "+file.fsName);cell+=c;}
+        }
+        if(quoted) fail("Unclosed CSV quote: "+file.fsName);
+        if(cell || row.length || ended){row.push(cell);rows.push(row);}
+        if(!rows.length || rows.shift().join(",")!==csvHeader.join(",")) fail("Invalid CSV header: "+file.fsName);
+        for(i=0;i<rows.length;i++) if(rows[i].length!==csvHeader.length) fail("Invalid CSV row: "+file.fsName);
+        return rows;
+    }
+    function csvReplace(file,rows) {
+        file=new File(file.fullName);
+        var temp=new File(file.fullName+".tmp"), backup=new File(file.fullName+".bak"), name=file.name;
+        if(temp.exists || backup.exists) fail("CSV recovery required: "+file.fsName+" (.tmp/.bak)");
+        temp.encoding="UTF-8";
+        if(!temp.open("w")) fail("Cannot write "+temp.fsName);
+        try {if(!temp.write(csvText(rows))) fail("Cannot write "+temp.fsName);} finally {temp.close();}
+        var existed=file.exists;
+        if(existed && !file.rename(name+".bak")) fail("Cannot back up CSV: "+name);
+        if(!temp.rename(name)) {
+            if(existed && !backup.rename(name)) fail("CSV recovery required: "+backup.fsName);
+            fail("Cannot replace CSV: "+name);
+        }
+        if(existed && !backup.remove()) fail("Cannot remove CSV backup: "+backup.fsName);
+    }
+    // History is a write-ahead snapshot; detail is authoritative after an interrupted write.
+    function csvCommit(store,rows) {
+        var current=csvRead(store.detail), history=csvRead(store.history);
+        if(current.length && !store.history.exists) fail("Missing MiXXX_history.csv; restore history before continuing");
+        if(store.expected!==undefined && csvText(current)!==store.expected) fail("CSV changed; Scan again before Mix");
+        var now=timestamp(new Date()).substring(1,20);
+        for(var i=0;i<rows.length;i++) {
+            var same=current[i] && current[i].slice(0).join("\u0001")===rows[i].slice(0).join("\u0001");
+            if(!same) rows[i][4]=now;
+        }
+        csvReplace(store.history,history.concat(rows));
+        csvReplace(store.detail,rows);
+        store.expected=csvText(rows);
+    }
+    function csvPlan(sheets,plan,src,dest,id) {
+        var rows=[],i,j,p,s,origin,index,info;
+        function add(file,slot,kind,source,sourceSlot,bounds,status) {
+            info=source ? source.slots[sourceSlot].info : null;
+            rows.push([file,slot+1,info && info.oid || "",status,"",kind,id,src.fsName,
+                source ? source.file.fsName : "",source ? sourceSlot+1 : "",bounds.join(";"),info ? info.status : "",
+                source ? String(source.file.length)+":"+String(source.file.modified ? source.file.modified.getTime() : "") : ""]);
+        }
+        for(i=0;i<sheets.length;i++) for(j=0;j<sheets[i].slots.length;j++) {
+            s=sheets[i].slots[j];add(sheets[i].file.fsName,j,"source",sheets[i],j,s.b,s.used?"occupied":"empty");
+        }
+        var root={fullName:dest.fullName+"/EPS-MiXXX-"+id};
+        for(i=0;i<plan.length;i++) {
+            p=plan[i];s=sheets[p.source];
+            var output=outputFile(root,src,s.file).fsName;
+            for(j=0;j<s.capacity;j++) {
+                origin=null;index=0;
+                if(j<p.retained.length){origin=s;index=p.retained[j];}
+                else for(var k=0;k<p.moves.length;k++) if(p.moves[k].to===j){origin=sheets[p.moves[k].source];index=p.moves[k].from;break;}
+                add(output,j,"output",origin,index,s.slots[j].b,origin?"planned":"planned_empty");
+            }
+        }
+        return rows;
+    }
+    function csvStatus(store,file,slot,status,lastSlot) {
+        var rows=csvRead(store.detail),found=false;
+        for(var i=0;i<rows.length;i++) if(rows[i][5]==="output" && rows[i][0]===file.fsName && (slot===null || (Number(rows[i][1])>=slot+1 && Number(rows[i][1])<=(lastSlot===undefined?slot:lastSlot)+1))) {
+            rows[i][3]=status+(rows[i][8]?"":"_empty");found=true;
+        }
+        if(!found) fail("Output missing from CSV: "+file.fsName);
+        csvCommit(store,rows);
+    }
+    function loadPlan(rows,src,dest,sheets) {
+        var id=rows[0][6], root={fullName:dest.fullName+"/EPS-MiXXX-"+id};
+        var sources={}, targets={}, outputs={}, taken={}, plan=[], pieces=0, i;
+        function invalid(){fail("Invalid or completed CSV plan; Scan again");}
+        if(!/^\d+$/.test(id)) invalid();
+        for(i=0;i<rows.length;i++) {
+            var r=rows[i];
+            if(r[6]!==id || r[7]!==src.fsName) invalid();
+            if(r[5]==="output") continue;
+            if(r[5]!=="source" || (r[3]!=="occupied" && r[3]!=="empty")) invalid();
+            var file=new File(r[0]), key="$"+file.fsName;
+            if(file.fullName.indexOf(src.fullName+"/")!==0 || !/\.eps$/i.test(file.name)) invalid();
+            if(sources[key]===undefined) {
+                sources[key]=sheets.length;
+                targets["$"+outputFile(root,src,file).fsName]=sheets.length;
+                sheets.push({file:file,occupied:[],capacity:0});
+            }
+            var sheet=sheets[sources[key]];
+            if(Number(r[1])!==sheet.capacity+1) invalid();
+            sheet.capacity++;
+            sheet.occupied.push(r[3]==="occupied");
+            if(r[3]==="occupied") pieces++;
+        }
+        for(i=0;i<rows.length;i++) {
+            r=rows[i];
+            if(r[5]!=="output") continue;
+            var target=targets["$"+r[0]], origin=sources["$"+r[8]], from=Number(r[9])-1;
+            if(target===undefined) invalid();
+            var entry=outputs[target];
+            if(!entry) {
+                entry={source:target,retained:[],moves:[],filled:0,count:0};
+                outputs[target]=entry;plan.push(entry);
+            }
+            var slot=entry.count++;
+            if(Number(r[1])!==slot+1 || slot>=sheets[target].capacity) invalid();
+            if(!r[8]) {if(r[3]!=="planned_empty") invalid();continue;}
+            var piece=origin+"/"+from;
+            if(r[3]!=="planned" || slot!==entry.filled || origin===undefined ||
+               !sheets[origin].occupied[from] || taken[piece]) invalid();
+            taken[piece]=true;pieces--;entry.filled++;
+            if(origin===target) {
+                if(entry.moves.length || (entry.retained.length && from<=entry.retained[entry.retained.length-1])) invalid();
+                entry.retained.push(from);
+            } else entry.moves.push({source:origin,from:from,to:slot});
+        }
+        for(i=0;i<plan.length;i++) if(plan[i].count!==sheets[plan[i].source].capacity) invalid();
+        if(pieces!==0) invalid();
+        return plan;
+    }
+    function run(mode) {
+        buttons.enabled = false;
+        var start=new Date().getTime(), debug, report, openDocs=[], saved=0, message="";
+        var width, height, total=0, totalKnown=false, mixed=0;
+        activeDebug=null; activeReport=null; currentStep="VALIDATE_FOLDERS"; currentFile="";
+        var interaction=app.userInteractionLevel, coords=app.coordinateSystem;
+        function showStatus(label,file,occupied,capacity) {
+            var size=width===undefined ? "-" : (width*2.54/72).toFixed(2)+" x "+(height*2.54/72).toFixed(2);
+            progressText.text="Frame W x H: "+size+" cm | Mix: "+mixed+" / "+(totalKnown?total:"-");
+            fileText.text=label+(file?" "+file.name+" | "+(occupied===undefined?"- / -":occupied+" / "+capacity):"");
+            fileText.helpTip=file?file.fsName:"";
+            dialog.update();
+        }
+        // เปิดเอกสารและเก็บรายการไว้สำหรับปิดเมื่อเสร็จงานหรือเกิดข้อผิดพลาด
+        function read(file) {
+            currentFile=file.fsName;
+            for (var j=0;j<app.documents.length;j++) {
+                var existing=null;
+                try { existing=app.documents[j].fullName; } catch (ignored) {}
+                if (existing && existing.fsName.toLowerCase()===file.fsName.toLowerCase()) fail("Close the open file first: "+file.name);
+            }
+            var doc=stage("OPEN_EPS",currentFile,function(){
+                var d=app.open(file); openDocs.push(d); return d;
+            },true);
+            showStatus("Open",file);
+            stage("FIT_ARTBOARD",currentFile,function(){
+                app.activeDocument=doc;
+                app.executeMenuCommand("fitin");
+            },true);
+            return doc;
+        }
+        // ปิดเอกสารล่าสุดที่สคริปต์เปิด โดยไม่บันทึกการแก้ไขลงไฟล์นั้น
+        function closeLast() {
+            var doc=openDocs[openDocs.length-1], path=doc.name;
+            stage("CLOSE_EPS",path,function(){doc.close(SaveOptions.DONOTSAVECHANGES); openDocs.pop();},true);
+        }
+        try {
+            showStatus("Starting");
+            var src=new Folder(source.text), dest=new Folder(output.text);
+            if (!source.text || !output.text || !src.exists || !dest.exists) fail("Select two existing folders.");
+            if (src.fsName.toLowerCase()===dest.fsName.toLowerCase()) fail("Select a separate destination.");
+            var store={detail:new File(dest.fullName+"/MiXXX_detail.csv"),history:new File(dest.fullName+"/MiXXX_history.csv")};
+            var stored=csvRead(store.detail);
+            if(mode===1 && !stored.length) fail("Scan first to create MiXXX_detail.csv");
+            if(stored.length && !store.history.exists) fail("Missing MiXXX_history.csv; restore history before continuing");
+            csvRead(store.history);
+            store.expected=csvText(stored);
+            var id=String(start);
+            var logs=childFolder(dest,"logs");
+            debug=new File(logs.fullName+"/MiXXX"+id+"-debug.txt");
+            report=new File(logs.fullName+"/MiXXX"+id+"-Master log.txt");
+            var header=cfg.projectName+" | Version="+cfg.version+" | Run="+id+"\nMode: "+(mode===3?"Scan":"Create EPS")+"\nSource: "+src.fsName+"\nDestination: "+dest.fsName;
+            log(debug,header); log(report,header);
+            activeDebug=debug; activeReport=report;
+            app.userInteractionLevel=UserInteractionLevel.DONTDISPLAYALERTS;
+            app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
+            var sheets=[], plan, planId=mode===3?id:stored[0][6], j;
+            if(mode===3) {
+                var files=[];
+                stage("DISCOVER_EPS",src.fsName,function(){collectEPS(src,dest,files);},true);
+                trace("INFO","DISCOVER_EPS","Files="+files.length,true);
+                if (!files.length) fail("No EPS files in source folder or its subfolders.");
+                files.sort(function(a,b){return a.fullName<b.fullName?-1:a.fullName>b.fullName?1:0;});
+                // สแกนไฟล์ทั้งหมดและตรวจว่าขนาดช่องเข้ากันได้ก่อนวางแผนรวมงาน
+                
+                for (var i=0;i<files.length;i++) {
+                    var f=files[i], tick=new Date().getTime();
+                    log(debug,"\nScanning "+f.fsName);
+                    var scanDoc=read(f);
+                    var slots=stage("SCAN_EPS",f.fsName+" | File="+(i+1)+"/"+files.length,function(){return inspect(scanDoc,true);},true), used=[], empty=[];
+                    currentStep="VALIDATE_SLOTS | "+f.fsName;
+                    if (sheets.length && sheets[0].backgroundMode!==slots.backgroundMode)
+                        fail("Separate L007/L002 templates from ordinary SKU files");
+                    for (j=0;j<slots.length;j++) {
+                        var b=slots[j].b,w=b[2]-b[0],h=b[1]-b[3];
+                        if (width===undefined) {width=w;height=h;}
+                        if (!near(w,width)||!near(h,height)) fail("Mixed slot dimensions: "+f.name);
+                        (slots[j].used?used:empty).push(j);
+                    }
+                    record(report,id,"source",f,slots);
+                    showStatus("Scan",f,used.length,slots.length);
+                    closeLast();
+                    total+=used.length;
+                    sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode,slots:slots});
+                    log(report,"\n"+f.fsName+"\n  Occupied: "+used.length+"\n  Empty: "+empty.length+"\n  Scan time: "+seconds(tick));
+                }
+                
+                showStatus("Planning");
+                // Keep source-path order and fill each output before starting the next.
+                currentStep="PLAN_CONSOLIDATION";
+                trace("START","PLAN_CONSOLIDATION","Pieces="+total,true);
+                plan=planConsolidation(sheets);
+                csvCommit(store,csvPlan(sheets,plan,src,dest,planId));
+            } else {
+                currentStep="LOAD_CSV_PLAN";
+                plan=loadPlan(stored,src,dest,sheets);
+                for(var p=0;p<plan.length;p++) total+=plan[p].filled;
+            }
+            totalKnown=true;
+            var keep=plan.length, capacity=0;
+            for (i=0;i<plan.length;i++) {
+                var planned=plan[i], template=sheets[planned.source];
+                capacity+=template.capacity;
+                trace("INFO","OUTPUT_PLAN","Output="+(i+1)+" | "+template.file.fsName+
+                    " | Retained="+planned.retained.length+" | Incoming="+planned.moves.length+
+                    " | Filled="+planned.filled+"/"+template.capacity,true);
+            }
+            log(report,"\nPieces: "+total+"\nPlanned EPS files: "+keep);
+            trace("PASS","PLAN_CONSOLIDATION","Planned EPS="+keep+" | Capacity="+capacity,true);
+            // เติมช่องว่าง บันทึก EPS สำเนา แล้วเปิดกลับมาตรวจจำนวนช่องและชิ้นงาน
+            if (mode===1 && keep) {
+                var runFolder=childFolder(dest,"EPS-MiXXX-"+planId);
+                var frameFile=new File(runFolder.fullName+"/Frame Data.jsonl");
+                for (i=0;i<keep;i++) {
+                    result=null;
+                    var outputPlan=plan[i], target=sheets[outputPlan.source], destDoc=read(target.file);
+                    var result=resultFile(runFolder,src,target.file);
+                    if(result.exists) fail("Output already exists; Scan again: "+result.fsName);
+                    csvStatus(store,result,null,"mixing");
+                    var targetSlots=stage("INSPECT_TARGET",target.file.fsName,function(){return inspect(destDoc,true,true);},true), locked=[];
+                    if(targetSlots.length!==target.capacity) fail("Target frame count changed; Scan again");
+                    width=targetSlots[0].b[2]-targetSlots[0].b[0];height=targetSlots[0].b[1]-targetSlots[0].b[3];
+                    var retainedSlots=[];
+                    for (j=0;j<outputPlan.retained.length;j++) retainedSlots[outputPlan.retained[j]]=true;
+                    for (j=0;j<targetSlots.length;j++) {
+                        if(targetSlots[j].used!==target.occupied[j]) fail("Target occupancy changed; Scan again");
+                        if (targetSlots[j].used && !retainedSlots[j]) {
+                            trace("INFO","REMOVE_ALREADY_MOVED",target.file.fsName+" #"+(j+1),true);
+                            stage("REMOVE_CONSUMED_SLOT",target.file.fsName+" #"+(j+1),function(){removeSourceItems(targetSlots[j]);},true);
+                        }
+                        targetSlots[j].used=!!retainedSlots[j];
+                    }
+                    stage("CLEAR_EMPTY_SLOTS",target.file.fsName,function(){clearEmptySlots(targetSlots);},true);
+                    stage("VERIFY_CLEARED_SLOTS",target.file.fsName,function(){
+                        var cleared=inspect(destDoc,false,true);
+                        if(cleared.length!==targetSlots.length) fail("Frame count changed while clearing target");
+                        for(var c=0;c<cleared.length;c++) if(cleared[c].used!==!!retainedSlots[c])
+                            fail("Target slot not cleared as planned: #"+(c+1));
+                    },true);
+                    stage("COMPACT_RETAINED",target.file.fsName,function(){compactRetained(targetSlots,outputPlan.retained);},true);
+                    unlockLayers(destDoc,locked);
+                    var filled=outputPlan.retained.length, activeDonor=null, inputSlots=null, donorUsed=0;
+                    mixed+=filled;
+                    recordFrames(frameFile,"layout",result,targetSlots,filled);
+                    showStatus("Mix",result,filled,targetSlots.length);
+                    for (j=0;j<outputPlan.moves.length;j++) {
+                        var move=outputPlan.moves[j], origin=sheets[move.source], index=move.from, slot=filled;
+                        if (slot!==move.to || !targetSlots[slot] || targetSlots[slot].used)
+                            fail("Destination frame differs from consolidation plan: "+result.name+" #"+(slot+1));
+                        log(debug,"Transfer "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
+                        if (activeDonor!==origin) {
+                            if (activeDonor) closeLast();
+                            var batchStart=slot;
+                            var inputDoc=read(origin.file);
+                            unlockLayers(inputDoc,[]);
+                            inputSlots=stage("INSPECT_DONOR",origin.file.fsName,function(){return inspect(inputDoc,true,true);},true);
+                            activeDonor=origin;
+                            donorUsed=0;
+                            for (var d=0;d<inputSlots.length;d++) if (inputSlots[d].used) donorUsed++;
+                            showStatus("Donor",origin.file,donorUsed,inputSlots.length);
+                        }
+                        if(!inputSlots[index] || !inputSlots[index].used || inputSlots.backgroundMode!==targetSlots.backgroundMode)
+                            fail("Donor slot or background changed; Scan again");
+                        var bounds=inputSlots[index].b, destBounds=targetSlots[slot].b;
+                        if(!near(bounds[2]-bounds[0],destBounds[2]-destBounds[0]) || !near(bounds[1]-bounds[3],destBounds[1]-destBounds[3]))
+                            fail("Donor slot dimensions changed; Scan again");
+                        stage("TRANSFER",origin.file.fsName+" #"+(index+1)+" -> "+target.file.fsName+" #"+(slot+1),function(){
+                            transfer(inputSlots[index],targetSlots[slot],destDoc);
+                        },true);
+                        targetSlots[slot].used=true;
+                        targetSlots[slot].info=inputSlots[index].info;
+                        filled++;
+                        mixed++;
+                        donorUsed--;
+                        recordFrames(frameFile,"filled",result,targetSlots,filled,slot);
+                        if(j+1===outputPlan.moves.length || outputPlan.moves[j+1].source!==move.source)
+                            csvStatus(store,result,batchStart,"filled",slot);
+                        showStatus("Donor",origin.file,donorUsed,inputSlots.length);
+                        log(report,"  "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
+                    }
+                    if (activeDonor) closeLast();
+                    showStatus("Mix",result,filled,targetSlots.length);
+                    if (filled!==outputPlan.filled) fail("Output differs from consolidation plan: "+target.file.name);
+                    var fillers=stage("FINALIZE_BACKGROUNDS",target.file.fsName,function(){return finalizeBackgrounds(targetSlots);},true);
+                    if (targetSlots.backgroundMode==="L007/L002") log(report,"L002 filler slots: "+fillers);
+                    for (var lock=locked.length-1;lock>=0;lock--) {var state=locked[lock];state.layer.visible=state.visible;state.layer.locked=state.locked;}
+                    currentFile=result.fsName;
+                    stage("SAVE_EPS",result.fsName,function(){destDoc.saveAs(result,new EPSSaveOptions());},true);
+                    closeLast();
+                    var verifyDoc=read(result);
+                    var verified=stage("INSPECT_OUTPUT",result.fsName,function(){return inspect(verifyDoc,false,true);},true), count=0;
+                    currentStep="VERIFY_OUTPUT | "+result.fsName;
+                    trace("START","VERIFY_OUTPUT",result.fsName,true);
+                    if (verified.backgroundMode!==targetSlots.backgroundMode)
+                        fail("Output background profile mismatch: "+result.name);
+                    for (j=0;j<verified.length;j++) if (verified[j].used) count++;
+                    showStatus("Verify",result,count,verified.length);
+                    if (count!==filled || verified.length!==target.capacity) fail("Output verification failed: "+result.name);
+                    for (j=0;j<verified.length;j++) {
+                        var expected=targetSlots[j], actual=verified[j];
+                        if (actual.used!==expected.used)
+                            fail("Output slot mismatch: "+result.name+" #"+(j+1));
+                        if (verified.backgroundMode==="L007/L002" && !actual.used && actual.upperBG)
+                            fail("L007 background remains in empty output slot #"+(j+1));
+                    }
+                    trace("PASS","VERIFY_OUTPUT",result.fsName+" | Pieces="+count,true);
+                    closeLast(); saved++;
+                    recordFrames(frameFile,"verified",result,verified,count);
+                    csvStatus(store,result,null,"verified");
+                    log(report,"Verified EPS: "+result.fsName+"\n");
+                }
+            }
+            var summary="Pieces: "+total+" | Planned EPS: "+keep+" | Saved: "+saved+"\nElapsed: "+seconds(start);
+            log(report,"PASS | PROCESSING | "+summary); log(debug,"PASS | PROCESSING | "+summary); message=summary;
+        } catch (e) {
+            if(mode===1 && store && result) {
+                try {csvStatus(store,result,null,"failed");} catch(csvError) {
+                    try {if(debug) log(debug,"CSV failure status: "+csvError.message);} catch(ignored) {}
+                }
+            }
+            var error="Stopped: "+e.message+"\nStep: "+currentStep+"\nFile: "+currentFile+"\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
+            try {if (debug) log(debug,"FAIL | RUN | "+error+"\nLine: "+e.line); if (report) log(report,"FAIL | RUN | "+error);} catch (logError) {error+="\n"+logError.message;}
+            message=error;
+        } finally {
+            // ปิดเอกสารที่สคริปต์เปิดและคืนค่าการทำงานของ Illustrator
+            while (openDocs.length) {try {closeLast();} catch (closeError) {
+                try {trace("FAIL","CLEANUP",closeError.message,true);} catch (ignored) {}
+                message+="\nCleanup failed: "+closeError.message;
+                break;
+            }}
+            app.coordinateSystem=coords; app.userInteractionLevel=interaction;
+            buttons.enabled = true;
+            try {trace("END","RUN","Verified EPS="+saved+" | Elapsed="+seconds(start),true);} catch (ignored) {}
+            activeDebug=null; activeReport=null;
+        }
+        showStatus(message.indexOf("Stopped:")===0 || message.indexOf("Cleanup failed:")>=0 ? "Stopped" : "Done");
+        alert(message);
+    }
+    dialog.show();
+})();

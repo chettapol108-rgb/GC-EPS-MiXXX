@@ -1,8 +1,8 @@
 ﻿#target illustrator
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
-    projectName: "EPS Adjustment A1",
-    version: "0.1.8",
+    projectName: "EPS MiXXX- A1 Dev",
+    version: "0.1.11",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,
     // ค่าความคลาดเคลื่อน (หน่วย pt)
@@ -58,11 +58,14 @@ var GC_CONFIG = {
         }
     }
     // คงโครงสร้างโฟลเดอร์ต้นทางเพื่อให้ EPS ชื่อซ้ำต่างโฟลเดอร์ไม่เขียนทับกัน
+    function outputFile(root, sourceFolder, file) {
+        return new File(root.fullName+"/"+file.fullName.substring(sourceFolder.fullName.length+1));
+    }
     function resultFile(root, sourceFolder, file) {
         var relative = file.fullName.substring(sourceFolder.fullName.length+1);
         var parts = relative.split("/"), parent = root;
         for (var i=0;i<parts.length-1;i++) parent=childFolder(parent,parts[i]);
-        return new File(parent.fullName+"/"+parts[parts.length-1]);
+        return outputFile(root,sourceFolder,file);
     }
     var activeDebug=null, activeReport=null, currentStep="", currentFile="";
     function pad(n) {return n<10?"0"+n:String(n);}
@@ -509,7 +512,11 @@ var GC_CONFIG = {
                 copy.translate(original[0]+to.b[0]-from.b[0]-actual[0],original[1]+to.b[1]-from.b[1]-actual[1]);
             },false);
         }
-        for (i=from.items.length-1;i>=0;i--) {
+        removeSourceItems(from);
+    }
+    // Consumed jobs were copied with all descendants; remove them as a whole, just like donor cuts.
+    function removeSourceItems(from) {
+        for (var i=from.items.length-1;i>=0;i--) {
             var sourceItem=from.items[i].item;
             stage("REMOVE_SOURCE_OBJECT","Object="+(i+1)+"/"+from.items.length+" | Name="+sourceItem.name,function(){
                 sourceItem.remove();
@@ -563,6 +570,102 @@ var GC_CONFIG = {
         }
     }
     // เริ่มงานแต่ละรอบภายใน dialog เดิม และคืนปุ่มหลังทำงานเสร็จ
+    var csvHeader=["filename","slot","OID","status","update_time","kind","plan_id","source_root","source_filename","source_slot","bounds","oid_status","source_signature"];
+    function csvText(rows) {
+        var lines=[csvHeader.join(",")];
+        for (var i=0;i<rows.length;i++) {
+            var cells=[];
+            for (var j=0;j<csvHeader.length;j++) cells.push('"'+String(rows[i][j]).replace(/"/g,'""')+'"');
+            lines.push(cells.join(","));
+        }
+        return lines.join("\r\n")+"\r\n";
+    }
+    function csvRead(file) {
+        if (!file.exists) return [];
+        file.encoding="UTF-8";
+        if (!file.open("r")) fail("Cannot read "+file.fsName);
+        var text;
+        try {text=file.read();if(file.error) fail("Cannot read "+file.fsName);} finally {file.close();}
+        text=text.replace(/^\uFEFF/,"");
+        var rows=[],row=[],cell="",quoted=false,ended=false;
+        for(var i=0;i<text.length;i++) {
+            var c=text.charAt(i);
+            if(quoted) {
+                if(c==='"') {if(text.charAt(i+1)==='"'){cell+='"';i++;}else {quoted=false;ended=true;}}
+                else cell+=c;
+            } else if(c==='"' && !cell && !ended) quoted=true;
+            else if(c==="," || c==="\r" || c==="\n") {
+                row.push(cell);cell="";ended=false;
+                if(c!==",") {rows.push(row);row=[];if(c==="\r" && text.charAt(i+1)==="\n")i++;}
+            } else {if(ended || c==='"') fail("Invalid CSV: "+file.fsName);cell+=c;}
+        }
+        if(quoted) fail("Unclosed CSV quote: "+file.fsName);
+        if(cell || row.length || ended){row.push(cell);rows.push(row);}
+        if(!rows.length || rows.shift().join(",")!==csvHeader.join(",")) fail("Invalid CSV header: "+file.fsName);
+        for(i=0;i<rows.length;i++) if(rows[i].length!==csvHeader.length) fail("Invalid CSV row: "+file.fsName);
+        return rows;
+    }
+    function csvReplace(file,rows) {
+        file=new File(file.fullName);
+        var temp=new File(file.fullName+".tmp"), backup=new File(file.fullName+".bak"), name=file.name;
+        if(temp.exists || backup.exists) fail("CSV recovery required: "+file.fsName+" (.tmp/.bak)");
+        temp.encoding="UTF-8";
+        if(!temp.open("w")) fail("Cannot write "+temp.fsName);
+        try {if(!temp.write(csvText(rows))) fail("Cannot write "+temp.fsName);} finally {temp.close();}
+        var existed=file.exists;
+        if(existed && !file.rename(name+".bak")) fail("Cannot back up CSV: "+name);
+        if(!temp.rename(name)) {
+            if(existed && !backup.rename(name)) fail("CSV recovery required: "+backup.fsName);
+            fail("Cannot replace CSV: "+name);
+        }
+        if(existed && !backup.remove()) fail("Cannot remove CSV backup: "+backup.fsName);
+    }
+    // History is a write-ahead snapshot; detail is authoritative after an interrupted write.
+    function csvCommit(store,rows) {
+        var current=csvRead(store.detail), history=csvRead(store.history);
+        if(current.length && !store.history.exists) fail("Missing MiXXX_history.csv; restore history before continuing");
+        if(store.expected!==undefined && csvText(current)!==store.expected) fail("CSV changed; Scan again before Mix");
+        var now=timestamp(new Date()).substring(1,20);
+        for(var i=0;i<rows.length;i++) {
+            var same=current[i] && current[i].slice(0).join("\u0001")===rows[i].slice(0).join("\u0001");
+            if(!same) rows[i][4]=now;
+        }
+        csvReplace(store.history,history.concat(rows));
+        csvReplace(store.detail,rows);
+        store.expected=csvText(rows);
+    }
+    function csvPlan(sheets,plan,src,dest,id) {
+        var rows=[],i,j,p,s,origin,index,info;
+        function add(file,slot,kind,source,sourceSlot,bounds,status) {
+            info=source ? source.slots[sourceSlot].info : null;
+            rows.push([file,slot+1,info && info.oid || "",status,"",kind,id,src.fsName,
+                source ? source.file.fsName : "",source ? sourceSlot+1 : "",bounds.join(";"),info ? info.status : "",
+                source ? String(source.file.length)+":"+String(source.file.modified ? source.file.modified.getTime() : "") : ""]);
+        }
+        for(i=0;i<sheets.length;i++) for(j=0;j<sheets[i].slots.length;j++) {
+            s=sheets[i].slots[j];add(sheets[i].file.fsName,j,"source",sheets[i],j,s.b,s.used?"occupied":"empty");
+        }
+        var root={fullName:dest.fullName+"/EPS-MiXXX-"+id};
+        for(i=0;i<plan.length;i++) {
+            p=plan[i];s=sheets[p.source];
+            var output=outputFile(root,src,s.file).fsName;
+            for(j=0;j<s.capacity;j++) {
+                origin=null;index=0;
+                if(j<p.retained.length){origin=s;index=p.retained[j];}
+                else for(var k=0;k<p.moves.length;k++) if(p.moves[k].to===j){origin=sheets[p.moves[k].source];index=p.moves[k].from;break;}
+                add(output,j,"output",origin,index,s.slots[j].b,origin?"planned":"planned_empty");
+            }
+        }
+        return rows;
+    }
+    function csvStatus(store,file,slot,status) {
+        var rows=csvRead(store.detail),found=false;
+        for(var i=0;i<rows.length;i++) if(rows[i][5]==="output" && rows[i][0]===file.fsName && (slot===null || Number(rows[i][1])===slot+1)) {
+            rows[i][3]=status+(rows[i][8]?"":"_empty");found=true;
+        }
+        if(!found) fail("Output missing from CSV: "+file.fsName);
+        csvCommit(store,rows);
+    }
     function run(mode) {
         buttons.enabled = false;
         var start=new Date().getTime(), debug, report, openDocs=[], saved=0, message="";
@@ -599,6 +702,12 @@ var GC_CONFIG = {
             var src=new Folder(source.text), dest=new Folder(output.text);
             if (!source.text || !output.text || !src.exists || !dest.exists) fail("Select two existing folders.");
             if (src.fsName.toLowerCase()===dest.fsName.toLowerCase()) fail("Select a separate destination.");
+            var store={detail:new File(dest.fullName+"/MiXXX_detail.csv"),history:new File(dest.fullName+"/MiXXX_history.csv")};
+            var stored=csvRead(store.detail);
+            if(mode===1 && !stored.length) fail("Scan first to create MiXXX_detail.csv");
+            if(stored.length && !store.history.exists) fail("Missing MiXXX_history.csv; restore history before continuing");
+            csvRead(store.history);
+            store.expected=csvText(stored);
             var id=String(start);
             var logs=childFolder(dest,"logs");
             debug=new File(logs.fullName+"/MiXXX"+id+"-debug.txt");
@@ -638,7 +747,7 @@ var GC_CONFIG = {
                 showStatus("Scan",f,used.length,slots.length);
                 closeLast();
                 total+=used.length;
-                sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode});
+                sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode,slots:slots});
                 log(report,"\n"+f.fsName+"\n  Occupied: "+used.length+"\n  Empty: "+empty.length+"\n  Scan time: "+seconds(tick));
             }
             totalKnown=true;
@@ -647,6 +756,29 @@ var GC_CONFIG = {
             currentStep="PLAN_CONSOLIDATION";
             trace("START","PLAN_CONSOLIDATION","Pieces="+total,true);
             var plan=planConsolidation(sheets), keep=plan.length, capacity=0;
+            var planId=mode===3?id:stored[0][6];
+            var plannedRows=csvPlan(sheets,plan,src,dest,planId);
+            if(mode===3) csvCommit(store,plannedRows);
+            else {
+                if(plannedRows.length!==stored.length) fail("Source or plan changed; Scan again");
+                for(var r=0;r<stored.length;r++) {
+                    var expectedRow=plannedRows[r].slice(0), actualRow=stored[r].slice(0);
+                    expectedRow[4]=actualRow[4]="";
+                    if(csvText([expectedRow])!==csvText([actualRow])) fail("Source or plan changed; Scan again");
+                }
+                // Use persisted slot mappings only after validating the entire plan against current EPS inputs.
+                for(var p=0;p<plan.length;p++) {
+                    var loaded=plan[p], targetPath=outputFile({fullName:dest.fullName+"/EPS-MiXXX-"+planId},src,
+                        sheets[loaded.source].file).fsName;
+                    loaded.retained=[];loaded.moves=[];
+                    for(r=0;r<stored.length;r++) if(stored[r][5]==="output" && stored[r][0]===targetPath && stored[r][8]) {
+                        var sourceIndex=-1;
+                        for(var si=0;si<sheets.length;si++) if(sheets[si].file.fsName===stored[r][8]) sourceIndex=si;
+                        if(sourceIndex===loaded.source) loaded.retained.push(Number(stored[r][9])-1);
+                        else loaded.moves.push({source:sourceIndex,from:Number(stored[r][9])-1,to:Number(stored[r][1])-1});
+                    }
+                }
+            }
             for (i=0;i<plan.length;i++) {
                 var planned=plan[i], template=sheets[planned.source];
                 capacity+=template.capacity;
@@ -658,22 +790,33 @@ var GC_CONFIG = {
             trace("PASS","PLAN_CONSOLIDATION","Planned EPS="+keep+" | Capacity="+capacity,true);
             // เติมช่องว่าง บันทึก EPS สำเนา แล้วเปิดกลับมาตรวจจำนวนช่องและชิ้นงาน
             if (mode===1 && keep) {
-                var runFolder=childFolder(dest,"EPS-MiXXX-"+id);
+                var runFolder=childFolder(dest,"EPS-MiXXX-"+planId);
                 var frameFile=new File(runFolder.fullName+"/Frame Data.jsonl");
                 for (i=0;i<keep;i++) {
+                    result=null;
                     var outputPlan=plan[i], target=sheets[outputPlan.source], destDoc=read(target.file);
+                    var result=resultFile(runFolder,src,target.file);
+                    if(result.exists) fail("Output already exists; Scan again: "+result.fsName);
+                    csvStatus(store,result,null,"mixing");
                     var targetSlots=stage("INSPECT_TARGET",target.file.fsName,function(){return inspect(destDoc,true);},true), locked=[];
                     var retainedSlots=[];
                     for (j=0;j<outputPlan.retained.length;j++) retainedSlots[outputPlan.retained[j]]=true;
                     for (j=0;j<targetSlots.length;j++) {
-                        if (targetSlots[j].used && !retainedSlots[j])
+                        if (targetSlots[j].used && !retainedSlots[j]) {
                             trace("INFO","REMOVE_ALREADY_MOVED",target.file.fsName+" #"+(j+1),true);
+                            stage("REMOVE_CONSUMED_SLOT",target.file.fsName+" #"+(j+1),function(){removeSourceItems(targetSlots[j]);},true);
+                        }
                         targetSlots[j].used=!!retainedSlots[j];
                     }
                     stage("CLEAR_EMPTY_SLOTS",target.file.fsName,function(){clearEmptySlots(targetSlots);},true);
+                    stage("VERIFY_CLEARED_SLOTS",target.file.fsName,function(){
+                        var cleared=inspect(destDoc);
+                        if(cleared.length!==targetSlots.length) fail("Frame count changed while clearing target");
+                        for(var c=0;c<cleared.length;c++) if(cleared[c].used!==!!retainedSlots[c])
+                            fail("Target slot not cleared as planned: #"+(c+1));
+                    },true);
                     stage("COMPACT_RETAINED",target.file.fsName,function(){compactRetained(targetSlots,outputPlan.retained);},true);
                     unlockLayers(destDoc,locked);
-                    var result=resultFile(runFolder,src,target.file);
                     var filled=outputPlan.retained.length, activeDonor=null, inputSlots=null, donorUsed=0;
                     mixed+=filled;
                     recordFrames(frameFile,"layout",result,targetSlots,filled);
@@ -702,6 +845,7 @@ var GC_CONFIG = {
                         mixed++;
                         donorUsed--;
                         recordFrames(frameFile,"filled",result,targetSlots,filled,slot);
+                        csvStatus(store,result,slot,"filled");
                         showStatus("Donor",origin.file,donorUsed,inputSlots.length);
                         log(report,"  "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
                     }
@@ -734,12 +878,18 @@ var GC_CONFIG = {
                     record(report,id,"verified_output",result,verified);
                     closeLast(); saved++;
                     recordFrames(frameFile,"verified",result,verified,count);
+                    csvStatus(store,result,null,"verified");
                     log(report,"Verified EPS: "+result.fsName+"\n");
                 }
             }
             var summary="Pieces: "+total+" | Planned EPS: "+keep+" | Saved: "+saved+"\nElapsed: "+seconds(start);
             log(report,"PASS | PROCESSING | "+summary); log(debug,"PASS | PROCESSING | "+summary); message=summary;
         } catch (e) {
+            if(mode===1 && store && result) {
+                try {csvStatus(store,result,null,"failed");} catch(csvError) {
+                    try {if(debug) log(debug,"CSV failure status: "+csvError.message);} catch(ignored) {}
+                }
+            }
             var error="Stopped: "+e.message+"\nStep: "+currentStep+"\nFile: "+currentFile+"\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
             try {if (debug) log(debug,"FAIL | RUN | "+error+"\nLine: "+e.line); if (report) log(report,"FAIL | RUN | "+error);} catch (logError) {error+="\n"+logError.message;}
             message=error;

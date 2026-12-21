@@ -1,7 +1,7 @@
 ﻿#target illustrator
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
-    projectName: "EPS Adjustment",
+    projectName: "EPS MiXXX",
     version: "0.1.1",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,

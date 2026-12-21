@@ -1,8 +1,32 @@
 ﻿# Handoff
 
-อัปเดตล่าสุด: 2026-12-19
+อัปเดตล่าสุด: 2026-12-21
 
-## A1 DEV ปัจจุบัน — 0.1.8
+## DEV ปัจจุบัน — 0.1.11
+
+สำเนาแยก EPS MiXXX-CSV-Mix-DEV.jsx 0.1.12 ใช้ CSV ที่ Scan แล้วและยังเป็น planned จุดเข้า run → loadPlan → transfer อ่าน mapping ตามช่องและอัปเดต filled ต่อ donor ตรวจผลหลัง save โดยข้าม OID ผ่าน mock CSV Mix 48 checks ยังรอวัดเวลา Illustrator กับแผ่น 2 × 8 ดู ISSUE-CSV-MIX-SPEED
+
+- แก้ ISSUE-CONSUMED-OVERLAP: ลบงาน consumed ด้วย removeSourceItems ร่วมกับ donor transfer ก่อน clear/compact; ไม่ใช้ clearEmptySlots ที่เก็บ protected group สำหรับงานที่ส่งแล้ว
+- เพิ่ม VERIFY_CLEARED_SLOTS อ่าน A1 จริงเทียบ retained ก่อนเริ่มเลื่อน ถ้าช่องยังมีงานค้างหยุดก่อน compact/save; ช่องว่างทั่วไปยังรักษา locked/hidden เดิม
+- Log ผู้ใช้ 1797839424243 ยืนยัน slot1 ค้างหลัง clear แล้วหลัง compact/save เจอ Multiple A1 groups in slot #1; mock กลุ่มที่มี hidden child ทำให้เกิดอาการได้ ยังไม่ได้ยืนยันชนิด child ใน EPS จริง
+- Node mock ผ่าน 111 checks รวม partial donor/hidden child, consumed locked child, ordinary protected blank และ remove ไม่สำเร็จต้องหยุดก่อนเลื่อน; ยังรอยืนยัน Illustrator ให้ Scan ใหม่ → Mix และตรวจ output สุดท้าย ไม่แตะไฟล์หลักหรือผลลัพธ์เก่าผู้ใช้
+
+## ก่อนหน้า — 0.1.10
+
+- แก้ ISSUE-CSV-PATH: CSV output ใช้ URI `~/Desktop/...` แต่ csvStatus หา native `C:\Users\...`; outputFile สร้าง File แล้วใช้ fsName ทั้ง csvPlan/โหลด mapping และ resultFile ใช้ helper เดียวกัน
+- หลักฐานผู้ใช้: detail/history และ log จริง 1797837382642 พบหยุดก่อน CLEAR/TRANSFER, Verified EPS=0; log หมายเลขเดิมในข้อความไม่อยู่แล้ว จึงอ่านชุดปัจจุบันแทน
+- ผ่าน Node mock 107 checks และ regression ย้อนจำลองโค้ดเดิมแล้วเกิดบั๊ก; timestamp เปลี่ยนเป็น substring ลบวงเล็บให้แน่นอน ยังต้องยืนยัน Illustrator จริง
+- หลังอัปเดต DEV ให้ Scan ใหม่ก่อน Mix เพื่อสร้าง native path แทน URI ใน detail เดิม; ไม่แก้ CSV/log ของผู้ใช้ ไม่ย้ายเข้าไฟล์หลัก
+
+- แก้เฉพาะ `EPS MiXXX-0.1-DEV.jsx`; ชื่อไฟล์เปลี่ยนโดยผู้ใช้แล้ว ห้ามส่งเข้า `EPS MiXXX.jsx` จนยืนยันว่าเวิร์ก
+- Scan ตรวจช่องและวางแผน สร้าง Destination/MiXXX_detail.csv (ล่าสุด) และ MiXXX_history.csv (สะสม); แยก kind source/output ด้วย full path + slot, มี OID/status/update_time และ mapping/ขอบเขต/file signature
+- Mix ต้องมี Scan ก่อน preflight เทียบแผนทั้งหมด แล้วโหลด source/slot mappings จาก CSV; ทุก update อ่านสอง CSV ใหม่ เทียบ detail ป้องกันทับการแก้ภายนอก เก็บ history ก่อนเปลี่ยน detail ผ่าน temp/backup rename
+- จุดเข้า: csvRead/csvText/csvReplace/csvCommit/csvPlan/csvStatus และ run; status output planned → mixing → filled → verified (ช่องว่าง suffix _empty), error พยายาม failed; source disk ไม่เปลี่ยน
+- ผ่าน `node tests/a1-dev-tests.js` 107 mock checks; แก้ test loader ตามชื่อ DEV จริงแล้ว ยังไม่ได้ทดสอบ Illustrator หรือวัดความเร็ว
+- ข้อจำกัด: history เป็น write-ahead อาจมี attempted snapshot เมื่อ detail เขียนไม่สำเร็จ, ไม่มี resume/transaction ข้าม EPS+CSV หรือหลาย writer; .tmp/.bak ค้างให้ตรวจ recovery ก่อนรันต่อ ดู README และ ISSUE-CSV-STATE ใน TROUBLESHOOTING
+- ถัดไป: Scan → ปิด/เปิดสคริปต์ → Mix ด้วย EPS จริง ตรวจ leading-zero OID, CSV ภาษาไทย, รายช่อง/history, failure และ EPS reopen; ยังไม่ย้ายเข้าไฟล์หลัก
+
+## ก่อนหน้า — A1 DEV 0.1.8
 
 - `run → showStatus` อัปเดต ScriptUI ด้วยขนาดกรอบ cm, ความคืบหน้า Mix ทั้งรอบ และ occupancy ของไฟล์ปัจจุบัน
 - `run → recordFrames` เขียน `EPS-MiXXX-<id>/Frame Data.jsonl` เป็น layout, filled ต่อชิ้น และ verified จาก EPS ที่เปิดกลับมา คีย์เป็น full path ของผลลัพธ์
