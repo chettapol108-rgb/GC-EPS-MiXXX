@@ -1,10 +1,131 @@
 # บันทึกปัญหาและวิธีแก้
 
+## ISSUE-L007-SIZE-ONLY — จำนวนกรอบถูกใช้เป็นเงื่อนไขแทนป้าย UI
+
+- สถานะ: `รอยืนยันผล`
+- สาเหตุ: selectedCount/planner/loadPlan/runtime ของรอบก่อนผูก count เข้ากับการเลือก/จับคู่ ซึ่งไม่ตรงคำชี้แจงล่าสุด
+- แก้จริง: selectedSize เทียบขนาด 21×29.7 / 14.5×20 / 7×12.5 cm, เรียง/จับคู่ด้วยขนาดจริง 0.1 pt; จำนวน 2/3/6 ใช้อธิบาย checkbox; จำนวนช่องจริงยังใช้เป็น capacity และตรวจ target ตรงแผน ปลดเงื่อนไข count เท่ากันเฉพาะการเลือก/จับคู่ donor
+- selectionKey เป็น sizes: ต้อง Scan ใหม่; CSV schema ไม่เปลี่ยนรอบนี้; 10 assertions ผ่านทั้ง size selection, mixed capacity, conservation และ CSV reload; ยังไม่ได้ทดสอบ Illustrator/NAS จริง
+- วิธีเก่าที่ใช้ count ถูกแทนตามคำชี้แจง ไม่ใช้ self-check เก่าของ ISSUE-L007-SCAN-GROUPS เป็นเกณฑ์ปัจจุบัน
+- Self-check ปัจจุบัน (PowerShell จาก root):
+
+```powershell
+@'
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+function Window(){this.add=function(){return new Window();};}
+let c={Window};vm.createContext(c);
+let s=fs.readFileSync('mix-l007.js','utf8').replace(/^#target[^\r\n]*/,'').replace('    dialog.show();','api={plan:planConsolidation,selected:selectedSize};');vm.runInContext(s,c);
+let w=7*72/2.54,h=12.5*72/2.54,b=[0,h,w,0];
+assert(c.api.selected(b));assert(!c.api.selected([0,100,100,0]));
+let a=[{capacity:2,used:[0],slots:[{b}]},{capacity:6,used:[0,1],slots:[{b}]}];
+let p=c.api.plan(a);assert.equal(p[0].moves[0].source,1);assert.equal(p.reduce((n,x)=>n+x.filled,0),3);
+console.log('PASS 4 size-only assertions; syntax passed');
+'@ | node
+```
+
+## ISSUE-L007-SCAN-GROUPS — ไฟล์ต่างกลุ่มสลับใน path
+
+- สถานะ: `รอยืนยันผล`
+- สาเหตุ: planner เดิมข้ามขนาดระหว่างหา donor แต่ยังรวมต่างจำนวนกรอบได้เมื่อขนาดเท่ากัน และแผนไม่แสดงกลุ่ม/ลำดับเปิดชัดเจน
+- แก้ groupSheets/planConsolidation/csvPlan/loadPlan/run ใน mix-l007.js: เรียง 2/3/6 แล้วขนาด/path แยก count และขนาดจริง; เพิ่มคอลัมน์ CSV และ OPEN_PLAN TARGET/DONOR/VERIFY ใน Master log; runtime ตรวจ count ก่อน transfer
+- planner/CSV roundtrip/reject order ผ่าน 7 checks; Scan→Mix mock ขนาดสลับ path ผ่าน 5 checks ก่อนเพิ่ม guard; รอบแรก fixture ขยาย bounds แต่ไม่ขยาย area ทำให้ No eligible rectangles จึงแก้ area ของ fixture แล้วผ่าน
+- schema เปลี่ยน ให้เก็บ detail/history คู่เก่าออกก่อนหรือใช้ Destination ใหม่แล้ว Scan; ไม่แก้ CSV ผู้ใช้ให้อัตโนมัติ; ยังไม่ทดสอบ Illustrator/NAS
+- Self-check planner รันซ้ำด้วย PowerShell จาก root:
+
+```powershell
+@'
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+function Window(){this.add=function(){return new Window();};}
+let c={Window};vm.createContext(c);
+let s=fs.readFileSync('mix-l007.js','utf8').replace(/^#target[^\r\n]*/,'');
+s=s.replace('    dialog.show();','api={group:groupSheets,plan:planConsolidation};');vm.runInContext(s,c);
+function sheet(name,n,w){return {file:{fullName:name},capacity:n,used:[0],slots:[{b:[0,100,w,0]}]};}
+let a=[sheet('A',6,100),sheet('B',2,200),sheet('C',3,150),sheet('D',6,100),sheet('E',2,200),sheet('F',3,150),sheet('G',2,250)];
+c.api.group(a);assert.equal(a.map(x=>x.capacity).join(','),'2,2,2,3,3,6,6');
+let p=c.api.plan(a);assert.equal(p.length,4);assert.equal(p.reduce((n,x)=>n+x.filled,0),7);
+assert(p.every(x=>x.moves.every(m=>a[m.source].capacity===a[x.source].capacity && a[m.source].slots[0].b[2]===a[x.source].slots[0].b[2])));
+console.log('PASS 4 planner assertions; syntax passed');
+'@ | node
+```
+
+## ISSUE-L007-FRAMES — รวมตามขนาดและย้าย artwork L007 ทั้งชุด
+
+- สถานะ: `รอยืนยันผล`
+- สาเหตุ: ฐานก่อนหน้าแยก BG จาก artwork และมีสองโหมด ไม่ตรงข้อกำหนดใหม่ที่ต้องล้าง/ย้าย Name และ L007 ด้วยกัน
+- วิธีแก้: checkbox 2/3/6, planConsolidation ข้ามขนาดอื่นโดย sameSize ใช้ 0.1 pt; inspect เก็บ Name/L007 รวม BG เป็น artwork; finalizeBackgrounds เปิด L00 อื่นที่เป็น sibling อยู่ใต้ L007 เมื่อยังว่าง; CSV ต้อง Scan ใหม่
+- mock 9 checks ผ่าน: ข้ามขนาด/ชิ้นงานคงครบในตัวอย่าง 2/3/6, ล้าง Name/L007 และเปิด SKU เฉพาะไม่เต็ม; syntax ตรวจผ่านก่อนเพิ่มตรวจ SKU หลัง reopen; ยังไม่ได้ทดสอบ full coordinator/Illustrator จริง
+- ข้อจำกัด: เปิดระดับ layer ไม่เปลี่ยน hidden object ภายใน; artwork ล็อก/ซ่อนจะหยุด; self-check สองโหมดด้านล่างเป็นประวัติ ไม่ใช้กับโค้ดปัจจุบัน; ถัดไปทดสอบ EPS จริง 2/3/6 และหลายขนาด
+
+## ISSUE-L007-MODES — L007 ต้องเลือกจัดพื้นหลังหรือรวมงาน
+
+- สถานะ: `รอยืนยันผล`
+- อาการ/เงื่อนไข: ฐาน L007 ไม่มี choice, รับเฉพาะ L002 และปฏิเสธ SKU ที่ซ่อน ชื่อ output ตาม source และรวมงานทุกครั้ง
+- สาเหตุยืนยันจากโค้ด: backgroundKind จำกัด L002, backgrounds ใช้ editable ตรวจ hidden ด้วย, outputFile ไม่แปลงชื่อ และ run ใช้ consolidation เสมอ
+- วิธีแก้จริง: `L007 & L001/2/6` ลบ L007/เปิด SKU เฉพาะช่องว่าง ไม่รวม/เลื่อน/ล้างชิ้นงานตามผู้ใช้ยืนยัน; `L007` รวมงาน คง L007 ทุกช่องและตั้งชื่อถึง L007 + -Mix-ลำดับสองหลัก โดยไม่ต้องมี SKU; BG ใช้ -BG หรือ -B มี Group รายช่อง คู่ต้องเป็น sibling และ L007 อยู่เหนือ SKU
+- จุดเกี่ยวข้องใน mix-l007.js: backgrounds/checkBackground/finalizeBackgrounds, outputFile/resultFile, csvPlan/loadPlan/run; แผนแยก MiXXX_L007_detail.csv/MiXXX_L007_history.csv ต้อง Scan ใหม่เมื่อเปลี่ยนโหมด ไม่กระทบ Normal
+- หลักฐาน: Node VM syntax และ inline mock รอบสุดท้าย 36 checks ผ่าน รวม Scan→Mix สองโหมด (2+1 เทียบ 1+1+1), ชื่อ prefix เดียวกันหลายฐาน/เลขต่อเนื่อง, hidden SKU 1/2/6, locked BG, stacking, mode mismatch หยุดก่อน save, ช่องแรกว่างไม่เลื่อน/ล้างชิ้นงาน, ไฟล์ว่างทั้งแผ่น, source ไม่ save และ cleanup ครบ
+- แนวทางก่อนคำยืนยัน: เคยทดสอบสองโหมดแบบรวมงานผ่าน 35 checks แล้วผู้ใช้ชี้แจงว่าโหมดแรกยังไม่รวม จึงเปลี่ยนเป็นแผนคงตำแหน่งและตรวจใหม่ ไม่ใช่ผลทดสอบของพฤติกรรมสุดท้าย
+- ยังไม่ได้รัน Illustrator/NAS/EPS จริง ไม่แก้ toleranceCm: 1 หรือ regression เดิม ISSUE-NORMAL-RENAME-TEST; ถัดไปตรวจ ScriptUI, hidden descendants และผล reopen ด้วยสำเนา EPS จริง
+- Self-check ขนาดเล็กรันซ้ำได้จาก root ด้วย PowerShell (ไม่เขียนไฟล์):
+
+```powershell
+@'
+const fs=require('fs'), vm=require('vm'), assert=require('assert');
+let code=fs.readFileSync('mix-l007.js','utf8').replace(/^#target[^\r\n]*/,'');
+new vm.Script(code);
+function Window(){this.add=function(){return new Window();};}
+function File(path){this.fullName=path;this.name=path.split('/').pop();}
+code=code.replace('    dialog.show();', 'api={name:outputFile,finish:finalizeBackgrounds,mode:function(n){mixChoice.selection={index:n};}};');
+let c={Window,File};vm.createContext(c);vm.runInContext(code,c);
+c.api.mode(1);
+assert.equal(c.api.name({fullName:'/out'},{fullName:'/src'},new File('/src/1221-ALL-L007-A-01.eps'),1).name,'1221-ALL-L007-Mix-01.eps');
+assert.equal(c.api.name({fullName:'/out'},{fullName:'/src'},new File('/src/1221-ALL-L007-B-02.eps'),2).name,'1221-ALL-L007-Mix-02.eps');
+let removed=false,lower={typename:'GroupItem',hidden:true,pageItems:[],parent:{typename:'Layer',visible:false,parent:{typename:'Document'}}};
+let upper={remove(){removed=true;}};
+assert.equal(c.api.finish([{used:false,upperBG:upper,lowerBG:lower}]),0);
+assert(!removed && lower.hidden);
+c.api.mode(0);
+assert.equal(c.api.finish([{used:false,upperBG:upper,lowerBG:lower}]),1);
+assert(removed && !lower.hidden && lower.parent.visible);
+console.log('PASS 6 L007 self-checks; syntax passed');
+'@ | node
+```
+
+## ISSUE-NORMAL-RENAME-TEST — CSV Mix mock หยุดที่ cross-slot BG rejected
+
+- 2026-12-23 คัดลอกฐานเดียวกันเป็น mix-l007.js โดยตรวจเนื้อหาตรงกันด้วย Node assert; ข้อจำกัดนี้จึงต้องตรวจต่อใน L007 ด้วย ยังไม่ได้แก้หรือรัน integration ของ L007
+- สถานะ: `ยังไม่แก้`
+- เงื่อนไข: หลัง rename CSV Mix DEV เป็น mix-normal.js รัน node tests/a1-dev-tests.js --csv-mix แล้วหยุดที่ cross-slot BG rejected
+- ยืนยันได้: rename คงเนื้อหาเดิม โดย toleranceCm เป็น 1 อยู่ก่อนเริ่มงาน ซึ่งต่างจากค่าในบันทึกรอบที่เคยผ่าน; ยังไม่ได้แยกพิสูจน์ว่าค่านี้เป็นสาเหตุทั้งหมด
+- สิ่งที่ทำ: ปรับ test loader เป็นชื่อใหม่แล้ว รัน CSV Mix พบ error ข้างต้น และ launcher ผ่าน 11 checks; ไม่ปรับ tolerance หรือ logic เพื่อให้ test ผ่าน เพราะงานนี้เปลี่ยนชื่อเท่านั้น
+- ไฟล์: mix-normal.js, tests/a1-dev-tests.js; ถัดไปตรวจความตั้งใจของ tolerance และ fixture ก่อนแก้พฤติกรรม ไม่มีการทดสอบ Illustrator จริง
+
+## ISSUE-NAS-LAUNCHER — ตัวโหลด NAS รอตรวจสภาพแวดล้อมจริง
+
+- สถานะ: `รอยืนยันผล`
+- อาการ/เงื่อนไข: main แจ้ง Set nasPath เมื่อยังไม่ตั้ง UNC; หาก share/selector/โฟลเดอร์โหมด/ไฟล์เวอร์ชันไม่พร้อม จะหยุดพร้อมข้อความ ไม่สลับไปโมดูลอื่น
+- สาเหตุที่ยืนยันได้ตอนเริ่ม: ยังไม่ได้ตั้ง UNC และ repo ไม่มี mix-normal.js/mix-l007.js สำหรับแต่ละเวอร์ชัน; ไม่ได้ยืนยันปัญหาการเชื่อมต่อ NAS จริง
+- วิธีที่ใช้: main ตรวจ UNC และโหลด selector หลังเลือกโหมด; selector คัดโฟลเดอร์ vX.Y.Z ที่มีไฟล์ เรียงเลขเวอร์ชัน ตรวจไฟล์อีกครั้งก่อน evalFile และส่ง error ให้ main แจ้งพร้อม path
+- หลักฐาน: node tests/launcher-tests.js ผ่าน 11 mock checks รวม Normal/L007, numeric sort, Cancel, config ว่าง, selector หาย/ผิดรูปแบบ, folder หาย, ไม่มีเวอร์ชัน, ไฟล์หายหลังเลือก และ module error; ไม่มีแนวทางที่ลองแล้วไม่สำเร็จในรอบนี้
+- ไฟล์: EPS MiXXX-main.js, MiXXX-selector.js, tests/launcher-tests.js; วิธีติดตั้ง/Tree อยู่ NAS-LAUNCHER.md
+- ผู้ใช้ยืนยัน root `G:\004 Program\illustrator-Stuff\EPS MiXXX` และจะวางโมดูลเอง; Get-PSDrive G / net use G: ไม่พบ drive/connection และ HKCU\Network\G ไม่คืน RemotePath ใน session นี้ จึงแปลง UNC ไม่สำเร็จ ไม่ใช่หลักฐานว่า NAS ของผู้ใช้ใช้งานไม่ได้
+- ล่าสุดผู้ใช้ยืนยัน UNC ของ G: เป็น `\\gc-artwork\GC-Design`; ตั้ง nasPath เต็มใน main แล้ว ปรับ mock ให้ใช้ค่าตั้งต้นจริง ผ่าน 11 checks
+- งานค้าง: ผู้ใช้จัดวางและทดสอบ ScriptUI/evalFile/สิทธิ์ share ใน Illustrator; ตัวโหลดไม่ rollback ผลของโมดูลที่รันแล้ว error
+
 ค้นจากอาการ ข้อความ error หรือชื่อฟังก์ชันก่อนเริ่มแก้ปัญหา เพิ่มรายการใหม่ไว้บนสุดใต้หัวข้อรายการปัญหา และอัปเดตรายการเดิมเมื่อมีผลเพิ่มเติม
 
 สถานะ: `ยังไม่แก้` = ยังไม่มีวิธีแก้ที่นำไปใช้, `รอยืนยันผล` = ใช้วิธีแก้แล้วแต่ยังตรวจไม่ครบ, `ยืนยันแล้ว` = มีหลักฐานว่าวิธีแก้ได้ผลภายใต้เงื่อนไขที่ระบุ
 
 ## รายการปัญหา
+
+### ISSUE-CSV-BOUNDARY-DETAIL — ข้อความ artwork ข้ามกรอบอ่านสาเหตุไม่ได้
+
+- วันที่ 2026-12-23 สถานะ รอยืนยันผล
+- อาการ Scan EPS 9999-ALL-N017-10-MIX-01.eps หยุดที่ GroupItem N1 ใน Artwork แสดง bounds ยาวโดยไม่บอกค่าช่องหรือด้านที่ล้ำ
+- สาเหตุที่ยืนยันจากโค้ด ข้อความเดิมต่อ array bounds ของ object อย่างเดียว หลัง owner หาช่องครอบไม่ได้และ overlaps พบช่องซ้อนทับ; ยังไม่ยืนยันเรขาคณิตของ N1 ใน Illustrator
+- วิธีที่ใช้ เพิ่ม boundaryDetails ใน EPS MiXXX-CSV-Mix-DEV.jsx แสดงช่องแรกที่ overlaps พบ พร้อม bounds, tolerance และระยะนอกช่องด้านที่เกิน tolerance; ช่องที่เทียบเป็นช่องซ้อนทับที่พบก่อน ไม่ได้อนุมานว่าเป็นช่องที่ผู้ใช้ต้องการวาง
+- ผลตรวจ node tests/a1-dev-tests.js --csv-mix ผ่าน 54 checks รวม fixture ล้ำทั้งสี่ด้าน 10 pt แสดง 3.528 mm; ไม่มีแนวทางที่ลองแล้วล้มเหลวในรอบนี้
+- งานค้าง รัน Scan ใน Illustrator ด้วย EPS จริงเพื่อตรวจด้านและระยะที่ล้ำจากข้อความใหม่; ต้นทาง EPS อ่านเฉพาะ header เพื่อยืนยันเข้าถึงไฟล์ได้
 
 ### ISSUE-CSV-MIX-SPEED — Mix เปิด EPS ตรวจซ้ำบนแผ่น 16 ช่อง
 

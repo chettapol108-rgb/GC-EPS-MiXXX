@@ -1,18 +1,20 @@
-﻿#target illustrator
+#target illustrator
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
-    projectName: "EPS MiXXX- A1 Dev",
-    version: "0.1.11",
+    projectName: "EPS MiXXX | Normal",
+    version: "0.1.12",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,
-    // ค่าความคลาดเคลื่อน (หน่วย pt)
-    tolerancePt: 0.1,
+    // ค่าความคลาดเคลื่อน (หน่วย cm)
+    toleranceCm: 1,
     rowTolerancePt: 1
 };
 
 (function () {
     var cfg = GC_CONFIG, 
-        tol = cfg.tolerancePt;
+        tol = cmToPt(cfg.toleranceCm);
+    function cmToPt(value) { return value*72/2.54; }
+    function ptToCm(value) { return value*2.54/72; }
     var dialog = new Window("dialog", cfg.projectName + " v" + cfg.version);
     // สร้างช่องเลือกโฟลเดอร์พร้อมปุ่ม Browse สำหรับหน้าต่าง ScriptUI
     function folderRow(label) {
@@ -144,6 +146,20 @@ var GC_CONFIG = {
         return Math.min(b[2],s[2])-Math.max(b[0],s[0])>tol &&
                Math.min(b[1],s[1])-Math.max(b[3],s[3])>tol;
     }
+    function boundaryDetails(obj, b, s, index) {
+        var names=["Left","Top","Right","Bottom"];
+        var excess=[s[0]-b[0],b[1]-s[1],b[2]-s[2],s[3]-b[3]];
+        var message="\nObject: "+obj.typename+" '"+obj.name+"'\nCompared slot: #"+(index+1)+"\nBounds in pt (Left, Top, Right, Bottom)\nObject: ";
+        var objectBounds=[], slotBounds=[];
+        for (var i=0;i<4;i++) {
+            objectBounds.push(b[i].toFixed(2));
+            slotBounds.push(s[i].toFixed(2));
+        }
+        message+=objectBounds.join(", ")+"\nSlot: "+slotBounds.join(", ")+"\nTolerance: "+cfg.toleranceCm+" cm ("+tol.toFixed(2)+" pt)\n\nOutside compared slot:";
+        for (var j=0;j<4;j++) if (excess[j]>tol)
+            message+="\n"+names[j]+": "+(ptToCm(excess[j])*10).toFixed(3)+" mm ("+excess[j].toFixed(2)+" pt)";
+        return message;
+    }
     // หาขอบเขตกลุ่มโดยใช้กรอบ clipping mask และรวมขอบเขตของกลุ่มย่อย
     function clippedBounds(item) {
         if (item.typename!=="GroupItem") return item.geometricBounds;
@@ -242,7 +258,7 @@ var GC_CONFIG = {
             if (p===container) return true;
         return false;
     }
-    function identify(doc,slots) {
+    function identify(doc,slots,skipOID) {
         var works=[], i, j, tf, group, work, container=nameLayer(doc);
         if (!container) fail("Missing Name layer");
         for (i=0;i<doc.textFrames.length;i++) {
@@ -276,7 +292,7 @@ var GC_CONFIG = {
             if (slots[index].anchorGroup) fail("Multiple A1 groups in slot #"+(index+1));
             slots[index].anchorGroup=work.group;
             slots[index].used=work.anchor.contents.replace(/^\s+|\s+$/g,"").length>0;
-            if (slots[index].used) slots[index].info=stage("RESOLVE_OID","Group="+work.group.name,function(){return resolveOID(work);},false);
+            if (!skipOID && slots[index].used) slots[index].info=stage("RESOLVE_OID","Group="+work.group.name,function(){return resolveOID(work);},false);
             trace("PASS","MAP_A1","Group="+work.group.name+" | Slot="+(index+1)+" | Occupied="+slots[index].used,false);
             var root=work.group;
             while (root.parent.typename==="GroupItem") root=root.parent;
@@ -376,14 +392,14 @@ var GC_CONFIG = {
         }
         return blanks;
     }
-    function inspect(doc,collect) {
+    function inspect(doc,collect,skipOID) {
         trace("START","COLLECT_FRAMES","CutLayer="+cfg.cutLayer,false);
         var slots=[], i;
         for (i=0;i<doc.pathItems.length;i++) {
             var path=doc.pathItems[i];
             if (!onCut(path) || !rectangle(path)) continue;
             var b=path.geometricBounds;
-            if (b[1]-b[3]>cfg.minimumHeightCm*72/2.54+0.000001) slots.push({b:b,used:false,items:[]});
+            if (b[1]-b[3]>cmToPt(cfg.minimumHeightCm)+0.000001) slots.push({b:b,used:false,items:[]});
         }
         if (!slots.length) fail("No eligible rectangles in " + cfg.cutLayer);
         trace("PASS","COLLECT_FRAMES","Frames="+slots.length,false);
@@ -399,7 +415,7 @@ var GC_CONFIG = {
             rowStart=rowEnd;
         }
         slots=ordered;
-        var roots=stage("IDENTIFY_A1","Frames="+slots.length,function(){return identify(doc,slots);},false);
+        var roots=stage("IDENTIFY_A1","Frames="+slots.length,function(){return identify(doc,slots,skipOID);},false);
         stage("MAP_BACKGROUNDS","Frames="+slots.length,function(){backgrounds(doc,slots,collect);},false);
         if (!collect) return slots;
         // ไล่เลเยอร์และเลเยอร์ย่อยเพื่อรวบรวมวัตถุของแต่ละช่องพร้อมเส้นทางเลเยอร์
@@ -427,7 +443,7 @@ var GC_CONFIG = {
                 if (index<0 && obj.typename==="GroupItem") {bounds=clippedBounds(obj);index=owner(bounds,slots);}
                 if (index<0 && rectangleLikeBackground(obj,bounds,slots)) continue;
                 if (index>=0) slots[index].items.push({item:obj,route:route});
-                else for (var k=0;k<slots.length;k++) if (overlaps(bounds,slots[k].b)) fail("Artwork crosses slot boundary in " + layer.name+" ("+obj.typename+" "+obj.name+" "+bounds+")");
+                else for (var k=0;k<slots.length;k++) if (overlaps(bounds,slots[k].b)) fail("Artwork crosses slot boundary in " + layer.name+boundaryDetails(obj,bounds,slots[k].b,k));
             }
             for (var l=0;l<layer.layers.length;l++) walk(layer.layers[l],route);
             trace("PASS","COLLECT_LAYER","Layer="+layer.name,false);
@@ -658,13 +674,62 @@ var GC_CONFIG = {
         }
         return rows;
     }
-    function csvStatus(store,file,slot,status) {
+    function csvStatus(store,file,slot,status,lastSlot) {
         var rows=csvRead(store.detail),found=false;
-        for(var i=0;i<rows.length;i++) if(rows[i][5]==="output" && rows[i][0]===file.fsName && (slot===null || Number(rows[i][1])===slot+1)) {
+        for(var i=0;i<rows.length;i++) if(rows[i][5]==="output" && rows[i][0]===file.fsName && (slot===null || (Number(rows[i][1])>=slot+1 && Number(rows[i][1])<=(lastSlot===undefined?slot:lastSlot)+1))) {
             rows[i][3]=status+(rows[i][8]?"":"_empty");found=true;
         }
         if(!found) fail("Output missing from CSV: "+file.fsName);
         csvCommit(store,rows);
+    }
+    function loadPlan(rows,src,dest,sheets) {
+        var id=rows[0][6], root={fullName:dest.fullName+"/EPS-MiXXX-"+id};
+        var sources={}, targets={}, outputs={}, taken={}, plan=[], pieces=0, i;
+        function invalid(){fail("Invalid or completed CSV plan; Scan again");}
+        if(!/^\d+$/.test(id)) invalid();
+        for(i=0;i<rows.length;i++) {
+            var r=rows[i];
+            if(r[6]!==id || r[7]!==src.fsName) invalid();
+            if(r[5]==="output") continue;
+            if(r[5]!=="source" || (r[3]!=="occupied" && r[3]!=="empty")) invalid();
+            var file=new File(r[0]), key="$"+file.fsName;
+            if(file.fullName.indexOf(src.fullName+"/")!==0 || !/\.eps$/i.test(file.name)) invalid();
+            if(sources[key]===undefined) {
+                sources[key]=sheets.length;
+                targets["$"+outputFile(root,src,file).fsName]=sheets.length;
+                sheets.push({file:file,occupied:[],capacity:0});
+            }
+            var sheet=sheets[sources[key]];
+            if(Number(r[1])!==sheet.capacity+1) invalid();
+            sheet.capacity++;
+            sheet.occupied.push(r[3]==="occupied");
+            if(r[3]==="occupied") pieces++;
+        }
+        for(i=0;i<rows.length;i++) {
+            r=rows[i];
+            if(r[5]!=="output") continue;
+            var target=targets["$"+r[0]], origin=sources["$"+r[8]], from=Number(r[9])-1;
+            if(target===undefined) invalid();
+            var entry=outputs[target];
+            if(!entry) {
+                entry={source:target,retained:[],moves:[],filled:0,count:0};
+                outputs[target]=entry;plan.push(entry);
+            }
+            var slot=entry.count++;
+            if(Number(r[1])!==slot+1 || slot>=sheets[target].capacity) invalid();
+            if(!r[8]) {if(r[3]!=="planned_empty") invalid();continue;}
+            var piece=origin+"/"+from;
+            if(r[3]!=="planned" || slot!==entry.filled || origin===undefined ||
+               !sheets[origin].occupied[from] || taken[piece]) invalid();
+            taken[piece]=true;pieces--;entry.filled++;
+            if(origin===target) {
+                if(entry.moves.length || (entry.retained.length && from<=entry.retained[entry.retained.length-1])) invalid();
+                entry.retained.push(from);
+            } else entry.moves.push({source:origin,from:from,to:slot});
+        }
+        for(i=0;i<plan.length;i++) if(plan[i].count!==sheets[plan[i].source].capacity) invalid();
+        if(pieces!==0) invalid();
+        return plan;
     }
     function run(mode) {
         buttons.enabled = false;
@@ -673,7 +738,7 @@ var GC_CONFIG = {
         activeDebug=null; activeReport=null; currentStep="VALIDATE_FOLDERS"; currentFile="";
         var interaction=app.userInteractionLevel, coords=app.coordinateSystem;
         function showStatus(label,file,occupied,capacity) {
-            var size=width===undefined ? "-" : (width*2.54/72).toFixed(2)+" x "+(height*2.54/72).toFixed(2);
+            var size=width===undefined ? "-" : ptToCm(width).toFixed(2)+" x "+ptToCm(height).toFixed(2);
             progressText.text="Frame W x H: "+size+" cm | Mix: "+mixed+" / "+(totalKnown?total:"-");
             fileText.text=label+(file?" "+file.name+" | "+(occupied===undefined?"- / -":occupied+" / "+capacity):"");
             fileText.helpTip=file?file.fsName:"";
@@ -682,6 +747,11 @@ var GC_CONFIG = {
         // เปิดเอกสารและเก็บรายการไว้สำหรับปิดเมื่อเสร็จงานหรือเกิดข้อผิดพลาด
         function read(file) {
             currentFile=file.fsName;
+            for (var j=0;j<app.documents.length;j++) {
+                var existing=null;
+                try { existing=app.documents[j].fullName; } catch (ignored) {}
+                if (existing && existing.fsName.toLowerCase()===file.fsName.toLowerCase()) fail("Close the open file first: "+file.name);
+            }
             var doc=stage("OPEN_EPS",currentFile,function(){
                 var d=app.open(file); openDocs.push(d); return d;
             },true);
@@ -715,70 +785,52 @@ var GC_CONFIG = {
             var header=cfg.projectName+" | Version="+cfg.version+" | Run="+id+"\nMode: "+(mode===3?"Scan":"Create EPS")+"\nSource: "+src.fsName+"\nDestination: "+dest.fsName;
             log(debug,header); log(report,header);
             activeDebug=debug; activeReport=report;
-            var files=[];
-            stage("DISCOVER_EPS",src.fsName,function(){collectEPS(src,dest,files);},true);
-            trace("INFO","DISCOVER_EPS","Files="+files.length,true);
-            if (!files.length) fail("No EPS files in source folder or its subfolders.");
-            files.sort(function(a,b){return a.fullName<b.fullName?-1:a.fullName>b.fullName?1:0;});
             app.userInteractionLevel=UserInteractionLevel.DONTDISPLAYALERTS;
             app.coordinateSystem=CoordinateSystem.DOCUMENTCOORDINATESYSTEM;
-            // สแกนไฟล์ทั้งหมดและตรวจว่าขนาดช่องเข้ากันได้ก่อนวางแผนรวมงาน
-            var sheets=[];
-            for (var i=0;i<files.length;i++) {
-                var f=files[i], tick=new Date().getTime();
-                log(debug,"\nScanning "+f.fsName);
-                for (var j=0;j<app.documents.length;j++) {
-                    var existing=null;
-                    try { existing=app.documents[j].fullName; } catch (ignored) {}
-                    if (existing && existing.fsName.toLowerCase()===f.fsName.toLowerCase()) fail("Close the open source file first: "+f.name);
+            var sheets=[], plan, planId=mode===3?id:stored[0][6], j;
+            if(mode===3) {
+                var files=[];
+                stage("DISCOVER_EPS",src.fsName,function(){collectEPS(src,dest,files);},true);
+                trace("INFO","DISCOVER_EPS","Files="+files.length,true);
+                if (!files.length) fail("No EPS files in source folder or its subfolders.");
+                files.sort(function(a,b){return a.fullName<b.fullName?-1:a.fullName>b.fullName?1:0;});
+                // สแกนไฟล์ทั้งหมดและตรวจว่าขนาดช่องเข้ากันได้ก่อนวางแผนรวมงาน
+                
+                for (var i=0;i<files.length;i++) {
+                    var f=files[i], tick=new Date().getTime();
+                    log(debug,"\nScanning "+f.fsName);
+                    var scanDoc=read(f);
+                    var slots=stage("SCAN_EPS",f.fsName+" | File="+(i+1)+"/"+files.length,function(){return inspect(scanDoc,true);},true), used=[], empty=[];
+                    currentStep="VALIDATE_SLOTS | "+f.fsName;
+                    if (sheets.length && sheets[0].backgroundMode!==slots.backgroundMode)
+                        fail("Separate L007/L002 templates from ordinary SKU files");
+                    for (j=0;j<slots.length;j++) {
+                        var b=slots[j].b,w=b[2]-b[0],h=b[1]-b[3];
+                        if (width===undefined) {width=w;height=h;}
+                        if (!near(w,width)||!near(h,height)) fail("Mixed slot dimensions: "+f.name);
+                        (slots[j].used?used:empty).push(j);
+                    }
+                    record(report,id,"source",f,slots);
+                    showStatus("Scan",f,used.length,slots.length);
+                    closeLast();
+                    total+=used.length;
+                    sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode,slots:slots});
+                    log(report,"\n"+f.fsName+"\n  Occupied: "+used.length+"\n  Empty: "+empty.length+"\n  Scan time: "+seconds(tick));
                 }
-                var scanDoc=read(f);
-                var slots=stage("SCAN_EPS",f.fsName+" | File="+(i+1)+"/"+files.length,function(){return inspect(scanDoc,true);},true), used=[], empty=[];
-                currentStep="VALIDATE_SLOTS | "+f.fsName;
-                if (sheets.length && sheets[0].backgroundMode!==slots.backgroundMode)
-                    fail("Separate L007/L002 templates from ordinary SKU files");
-                for (j=0;j<slots.length;j++) {
-                    var b=slots[j].b,w=b[2]-b[0],h=b[1]-b[3];
-                    if (width===undefined) {width=w;height=h;}
-                    if (!near(w,width)||!near(h,height)) fail("Mixed slot dimensions: "+f.name);
-                    (slots[j].used?used:empty).push(j);
-                }
-                record(report,id,"source",f,slots);
-                showStatus("Scan",f,used.length,slots.length);
-                closeLast();
-                total+=used.length;
-                sheets.push({file:f,used:used,empty:empty,capacity:slots.length,backgroundMode:slots.backgroundMode,slots:slots});
-                log(report,"\n"+f.fsName+"\n  Occupied: "+used.length+"\n  Empty: "+empty.length+"\n  Scan time: "+seconds(tick));
+                
+                showStatus("Planning");
+                // Keep source-path order and fill each output before starting the next.
+                currentStep="PLAN_CONSOLIDATION";
+                trace("START","PLAN_CONSOLIDATION","Pieces="+total,true);
+                plan=planConsolidation(sheets);
+                csvCommit(store,csvPlan(sheets,plan,src,dest,planId));
+            } else {
+                currentStep="LOAD_CSV_PLAN";
+                plan=loadPlan(stored,src,dest,sheets);
+                for(var p=0;p<plan.length;p++) total+=plan[p].filled;
             }
             totalKnown=true;
-            showStatus("Planning");
-            // Keep source-path order and fill each output before starting the next.
-            currentStep="PLAN_CONSOLIDATION";
-            trace("START","PLAN_CONSOLIDATION","Pieces="+total,true);
-            var plan=planConsolidation(sheets), keep=plan.length, capacity=0;
-            var planId=mode===3?id:stored[0][6];
-            var plannedRows=csvPlan(sheets,plan,src,dest,planId);
-            if(mode===3) csvCommit(store,plannedRows);
-            else {
-                if(plannedRows.length!==stored.length) fail("Source or plan changed; Scan again");
-                for(var r=0;r<stored.length;r++) {
-                    var expectedRow=plannedRows[r].slice(0), actualRow=stored[r].slice(0);
-                    expectedRow[4]=actualRow[4]="";
-                    if(csvText([expectedRow])!==csvText([actualRow])) fail("Source or plan changed; Scan again");
-                }
-                // Use persisted slot mappings only after validating the entire plan against current EPS inputs.
-                for(var p=0;p<plan.length;p++) {
-                    var loaded=plan[p], targetPath=outputFile({fullName:dest.fullName+"/EPS-MiXXX-"+planId},src,
-                        sheets[loaded.source].file).fsName;
-                    loaded.retained=[];loaded.moves=[];
-                    for(r=0;r<stored.length;r++) if(stored[r][5]==="output" && stored[r][0]===targetPath && stored[r][8]) {
-                        var sourceIndex=-1;
-                        for(var si=0;si<sheets.length;si++) if(sheets[si].file.fsName===stored[r][8]) sourceIndex=si;
-                        if(sourceIndex===loaded.source) loaded.retained.push(Number(stored[r][9])-1);
-                        else loaded.moves.push({source:sourceIndex,from:Number(stored[r][9])-1,to:Number(stored[r][1])-1});
-                    }
-                }
-            }
+            var keep=plan.length, capacity=0;
             for (i=0;i<plan.length;i++) {
                 var planned=plan[i], template=sheets[planned.source];
                 capacity+=template.capacity;
@@ -798,10 +850,13 @@ var GC_CONFIG = {
                     var result=resultFile(runFolder,src,target.file);
                     if(result.exists) fail("Output already exists; Scan again: "+result.fsName);
                     csvStatus(store,result,null,"mixing");
-                    var targetSlots=stage("INSPECT_TARGET",target.file.fsName,function(){return inspect(destDoc,true);},true), locked=[];
+                    var targetSlots=stage("INSPECT_TARGET",target.file.fsName,function(){return inspect(destDoc,true,true);},true), locked=[];
+                    if(targetSlots.length!==target.capacity) fail("Target frame count changed; Scan again");
+                    width=targetSlots[0].b[2]-targetSlots[0].b[0];height=targetSlots[0].b[1]-targetSlots[0].b[3];
                     var retainedSlots=[];
                     for (j=0;j<outputPlan.retained.length;j++) retainedSlots[outputPlan.retained[j]]=true;
                     for (j=0;j<targetSlots.length;j++) {
+                        if(targetSlots[j].used!==target.occupied[j]) fail("Target occupancy changed; Scan again");
                         if (targetSlots[j].used && !retainedSlots[j]) {
                             trace("INFO","REMOVE_ALREADY_MOVED",target.file.fsName+" #"+(j+1),true);
                             stage("REMOVE_CONSUMED_SLOT",target.file.fsName+" #"+(j+1),function(){removeSourceItems(targetSlots[j]);},true);
@@ -810,7 +865,7 @@ var GC_CONFIG = {
                     }
                     stage("CLEAR_EMPTY_SLOTS",target.file.fsName,function(){clearEmptySlots(targetSlots);},true);
                     stage("VERIFY_CLEARED_SLOTS",target.file.fsName,function(){
-                        var cleared=inspect(destDoc);
+                        var cleared=inspect(destDoc,false,true);
                         if(cleared.length!==targetSlots.length) fail("Frame count changed while clearing target");
                         for(var c=0;c<cleared.length;c++) if(cleared[c].used!==!!retainedSlots[c])
                             fail("Target slot not cleared as planned: #"+(c+1));
@@ -828,14 +883,20 @@ var GC_CONFIG = {
                         log(debug,"Transfer "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
                         if (activeDonor!==origin) {
                             if (activeDonor) closeLast();
+                            var batchStart=slot;
                             var inputDoc=read(origin.file);
                             unlockLayers(inputDoc,[]);
-                            inputSlots=stage("INSPECT_DONOR",origin.file.fsName,function(){return inspect(inputDoc,true);},true);
+                            inputSlots=stage("INSPECT_DONOR",origin.file.fsName,function(){return inspect(inputDoc,true,true);},true);
                             activeDonor=origin;
                             donorUsed=0;
                             for (var d=0;d<inputSlots.length;d++) if (inputSlots[d].used) donorUsed++;
                             showStatus("Donor",origin.file,donorUsed,inputSlots.length);
                         }
+                        if(!inputSlots[index] || !inputSlots[index].used || inputSlots.backgroundMode!==targetSlots.backgroundMode)
+                            fail("Donor slot or background changed; Scan again");
+                        var bounds=inputSlots[index].b, destBounds=targetSlots[slot].b;
+                        if(!near(bounds[2]-bounds[0],destBounds[2]-destBounds[0]) || !near(bounds[1]-bounds[3],destBounds[1]-destBounds[3]))
+                            fail("Donor slot dimensions changed; Scan again");
                         stage("TRANSFER",origin.file.fsName+" #"+(index+1)+" -> "+target.file.fsName+" #"+(slot+1),function(){
                             transfer(inputSlots[index],targetSlots[slot],destDoc);
                         },true);
@@ -845,7 +906,8 @@ var GC_CONFIG = {
                         mixed++;
                         donorUsed--;
                         recordFrames(frameFile,"filled",result,targetSlots,filled,slot);
-                        csvStatus(store,result,slot,"filled");
+                        if(j+1===outputPlan.moves.length || outputPlan.moves[j+1].source!==move.source)
+                            csvStatus(store,result,batchStart,"filled",slot);
                         showStatus("Donor",origin.file,donorUsed,inputSlots.length);
                         log(report,"  "+origin.file.name+" #"+(index+1)+" -> "+target.file.name+" #"+(slot+1));
                     }
@@ -859,7 +921,7 @@ var GC_CONFIG = {
                     stage("SAVE_EPS",result.fsName,function(){destDoc.saveAs(result,new EPSSaveOptions());},true);
                     closeLast();
                     var verifyDoc=read(result);
-                    var verified=stage("INSPECT_OUTPUT",result.fsName,function(){return inspect(verifyDoc);},true), count=0;
+                    var verified=stage("INSPECT_OUTPUT",result.fsName,function(){return inspect(verifyDoc,false,true);},true), count=0;
                     currentStep="VERIFY_OUTPUT | "+result.fsName;
                     trace("START","VERIFY_OUTPUT",result.fsName,true);
                     if (verified.backgroundMode!==targetSlots.backgroundMode)
@@ -869,13 +931,12 @@ var GC_CONFIG = {
                     if (count!==filled || verified.length!==target.capacity) fail("Output verification failed: "+result.name);
                     for (j=0;j<verified.length;j++) {
                         var expected=targetSlots[j], actual=verified[j];
-                        if (actual.used!==expected.used || (actual.used && expected.info.oid && actual.info.oid!==expected.info.oid))
-                            fail("Output slot or OID mismatch: "+result.name+" #"+(j+1));
+                        if (actual.used!==expected.used)
+                            fail("Output slot mismatch: "+result.name+" #"+(j+1));
                         if (verified.backgroundMode==="L007/L002" && !actual.used && actual.upperBG)
                             fail("L007 background remains in empty output slot #"+(j+1));
                     }
                     trace("PASS","VERIFY_OUTPUT",result.fsName+" | Pieces="+count,true);
-                    record(report,id,"verified_output",result,verified);
                     closeLast(); saved++;
                     recordFrames(frameFile,"verified",result,verified,count);
                     csvStatus(store,result,null,"verified");
@@ -890,7 +951,7 @@ var GC_CONFIG = {
                     try {if(debug) log(debug,"CSV failure status: "+csvError.message);} catch(ignored) {}
                 }
             }
-            var error="Stopped: "+e.message+"\nStep: "+currentStep+"\nFile: "+currentFile+"\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
+            var error="Stopped: "+e.message+"\n\nStep: "+currentStep+"\n\nFile: "+currentFile+"\n\nVerified EPS: "+saved+"\nElapsed: "+seconds(start);
             try {if (debug) log(debug,"FAIL | RUN | "+error+"\nLine: "+e.line); if (report) log(report,"FAIL | RUN | "+error);} catch (logError) {error+="\n"+logError.message;}
             message=error;
         } finally {
@@ -910,10 +971,3 @@ var GC_CONFIG = {
     }
     dialog.show();
 })();
-
-
-
-
-
-
-

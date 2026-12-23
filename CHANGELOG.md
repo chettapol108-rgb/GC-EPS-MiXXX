@@ -1,5 +1,81 @@
 # Changelog
 
+## 2026-12-23 — ใช้ขนาดจริงเลือกกลุ่ม L007 จำนวนกรอบเป็นเพียงป้าย UI
+
+- mix-l007.js เปลี่ยน selectedCount เป็น selectedSize เทียบ 21×29.7 / 14.5×20 / 7×12.5 cm ภายใน 0.1 pt; checkbox แสดงขนาดพร้อมชื่อ 2/3/6 frames
+- groupSheets/planner/loadPlan/runtime เลิกใช้จำนวนกรอบเป็นเงื่อนไขจับคู่; capacity ยังใช้กำหนดช่องว่าง/ความจุและตรวจ target ตรงแผนตามเดิม; CSV selectionKey เป็น sizes: ปฏิเสธแผนเก่าจน Scan ใหม่
+- Node syntax และ 10 assertions ผ่าน ครอบคลุมการเลือกขนาดโดยไม่สนจำนวน, รวมต่างจำนวนช่อง, ไม่รวมต่างขนาด, conservation และ CSV roundtrip; ไม่ทดสอบ Illustrator/NAS จริง ไม่แก้ Normal; อัปเดต HANDOFF.md/TROUBLESHOOTING.md ดู ISSUE-L007-SIZE-ONLY
+
+## 2026-12-23 — Scan จัดกลุ่ม 2/3/6 และแสดงลำดับเปิดล่วงหน้า
+
+- mix-l007.js: groupSheets เรียงจำนวนกรอบ/ขนาด/path; planner ไม่รวมต่างจำนวนกรอบแม้ขนาดเท่ากัน และตรวจ count ตอน transfer
+- CSV เพิ่ม frame_count/frame_width_cm/frame_height_cm/output_order; loadPlan ตรวจกลุ่ม/ขนาด/ลำดับ; Master log OPEN_PLAN บอก TARGET/DONOR/VERIFY ตั้งแต่ Scan; Mix โหลดแผนเดิม
+- planner/CSV 7 checks และ Scan→Mix mixed-path 5 checks ผ่านก่อนเพิ่ม runtime count guard; fixture รอบแรก area ไม่ตรง bounds ที่ขยายจึงแก้ fixture แล้วผ่าน ไม่เปลี่ยน production geometry; ยังไม่ทดสอบ Illustrator/NAS
+- อัปเดต HANDOFF.md/TROUBLESHOOTING.md; ไม่แก้ Normal/shared runtime/tests เดิม; schema ใหม่ต้องใช้ Destination ใหม่หรือเก็บ CSV คู่เก่าออกก่อน Scan ดู ISSUE-L007-SCAN-GROUPS
+
+## 2026-12-23 — L007 เลือกจำนวนกรอบและรวมตามขนาด
+
+- mix-l007.js เปลี่ยนเป็น checkbox 2/3/6; รวมข้ามจำนวนกรอบได้เมื่อขนาดเท่ากันภายใน 0.1 pt ข้ามไฟล์ขนาดอื่น กรอบในไฟล์ต้องแถวเดียวกันและขนาดเท่ากัน
+- ล้าง/ย้าย Name และ layer ขึ้นต้น L007 ทั้งชุด; เปิด L00 อื่นที่เป็น sibling ใต้ L007 เมื่อยังเหลือช่องว่าง ตั้งชื่อ L007-Mix-ลำดับเหมือนเดิม; CSV เก็บตัวเลือก ต้อง Scan ใหม่
+- Node VM syntax และ mock 9 checks ผ่าน ยังไม่ได้รัน full Scan→Mix/Illustrator จริง; ไม่แก้ Normal; อัปเดต HANDOFF/TROUBLESHOOTING ดู ISSUE-L007-FRAMES
+
+## 2026-12-23 — L007 เลือกจัดพื้นหลังหรือรวมงานพร้อมชื่อ Mix
+
+- เพิ่ม dropdown `L007 & L001/2/6`/`L007` ใน mix-l007.js; ตามคำยืนยันผู้ใช้ โหมดแรกยังไม่รวมชิ้นงาน ลบ L007/เปิด SKU เฉพาะช่องว่าง คงชื่อ/ตำแหน่ง/ชิ้นงานเดิม รวมไฟล์ว่างทั้งแผ่น รองรับ L001/L002/L006-BG หรือ -B และปฏิเสธ locked/คู่ผิดโครงสร้าง
+- โหมด L007 รวมงานและคงพื้นหลัง L007 ทุกช่องโดยไม่ต้องมี SKU; ชื่อ output ตัดที่ L007 แล้วต่อ `-Mix-01.eps` ตามลำดับทั้งรอบ รวมแผ่นไม่เต็ม คง relative folder; ชื่อใน CSV/โหลดแผน/บันทึก EPS ตรงกัน
+- แยก CSV เป็น MiXXX_L007_detail.csv/MiXXX_L007_history.csv เพิ่ม mix_mode/template_source ป้องกันใช้แผนข้ามโหมด และระบุฐานได้แม้หลายไฟล์มี prefix เดียวกัน ต้อง Scan ใหม่ก่อนใช้
+- ไฟล์: mix-l007.js, CHANGELOG.md, HANDOFF.md, TROUBLESHOOTING.md; ไม่แก้ mix-normal.js/tests/โค้ดส่วนกลาง รักษาการแก้เดิม
+- ตรวจรอบสุดท้าย Node VM syntax และ inline mock 36 checks ผ่าน: ชื่อ/subfolder, hidden SKU 1/2/6, locked/stacking, Scan→Mix รวม 2+1 เทียบไม่รวม 1+1+1, ช่องแรกว่างไม่เลื่อน/ล้าง artwork, ไฟล์ว่างทั้งแผ่น, mode mismatch หยุดก่อน save, cleanup และไม่ save source; hash Normal เดิม ยังไม่ได้ทดสอบ Illustrator/NAS จริง ดู ISSUE-L007-MODES
+- รัน self-check ที่บันทึกใน TROUBLESHOOTING.md ผ่านอีก 6 assertions และ git diff --check ผ่าน (คำเตือน LF/CRLF เดิม)
+
+## 2026-12-23 — สร้างฐาน mix-l007.js จาก Normal
+
+- คัดลอก mix-normal.js เป็น mix-l007.js ตามคำขอ เพื่อพัฒนา L007 ต่อ; เนื้อหาเหมือนกันทั้งหมด รวม UI ชื่อ Normal, version 0.1.12 และ toleranceCm: 1
+- อัปเดต HANDOFF.md, NAS-LAUNCHER.md และ TROUBLESHOOTING.md; UI และกติกา L007 เพิ่มเติมเป็นงานถัดไป
+- Node assert ยืนยันเนื้อหาตรงกัน และ Node VM ตรวจ syntax ผ่านหลังตัด #target; ไม่รัน integration ซ้ำ ข้อจำกัด cross-slot BG rejected จากฐานเดิมยังคงอยู่ ดู ISSUE-NORMAL-RENAME-TEST; ยังไม่ได้ทดสอบ Illustrator/NAS
+
+## 2026-12-23 — เปลี่ยนชื่อ CSV Mix DEV เป็น mix-normal.js
+
+- Rename EPS MiXXX-CSV-Mix-DEV.jsx เป็น mix-normal.js โดยคงเนื้อหา/ค่าที่ผู้ใช้แก้ไว้ และปรับ tests/a1-dev-tests.js ให้ --csv-mix โหลดชื่อใหม่; ใช้ติดตั้ง modules/Normal/v0.1.12/mix-normal.js
+- อัปเดต NAS-LAUNCHER.md, HANDOFF.md, TROUBLESHOOTING.md และ CHANGELOG.md; ไม่แก้ประวัติชื่อเก่าในรายการย้อนหลัง
+- launcher ผ่าน 11 checks; CSV Mix test หยุดที่ cross-slot BG rejected ขณะ toleranceCm เดิมเป็น 1 ไม่อ้างว่าผ่าน ดู ISSUE-NORMAL-RENAME-TEST; ยังไม่ได้ทดสอบ Illustrator/NAS
+
+## 2026-12-23 — ระบุตำแหน่ง main บนเครื่องและ selector บน NAS
+
+- ปรับ Tree/วิธีติดตั้งใน NAS-LAUNCHER.md ให้ main อยู่โฟลเดอร์ Scripts ของ Illustrator บนเครื่อง ส่วน selector/modules อยู่ NAS ตามที่ผู้ใช้ยืนยัน
+- อัปเดต HANDOFF.md และ CHANGELOG.md; ตรวจโค้ด main ใช้ absolute UNC ไม่พึ่งตำแหน่ง main จึงไม่ต้องแก้โค้ด รอบนี้แก้เฉพาะเอกสาร ไม่รัน mock ซ้ำ และยังไม่ได้ทดสอบ Illustrator/NAS จริง
+
+## 2026-12-23 — ตั้ง UNC จริงสำหรับ NAS launcher
+
+- ตั้ง nasPath เป็น //gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX ตาม share ที่ผู้ใช้ยืนยัน; ไม่ใช้ mapped drive และผู้ใช้จัดวางบน NAS เอง
+- ปรับ tests/launcher-tests.js ให้ทดสอบค่า path จริงใน main โดยไม่แทนด้วย path ตัวอย่าง; ผ่าน 11 mock checks ยังไม่ได้ทดสอบ Illustrator/NAS จริง
+- ไฟล์: EPS MiXXX-main.js, tests/launcher-tests.js, NAS-LAUNCHER.md, HANDOFF.md, TROUBLESHOOTING.md, CHANGELOG.md; ดู ISSUE-NAS-LAUNCHER
+
+## 2026-12-23 — ยืนยันตำแหน่ง NAS และการจัดวางไฟล์
+
+- ผู้ใช้ระบุ G:\004 Program\illustrator-Stuff\EPS MiXXX และจะย้าย .js ขึ้น NAS เอง; โครงสร้างตรงกับตัวโหลดแล้ว ไม่แก้โค้ดหรือแปลงโมดูลจากไฟล์ Mix เดิม
+- อัปเดต NAS-LAUNCHER.md, HANDOFF.md, TROUBLESHOOTING.md และ CHANGELOG.md; ยังเว้น nasPath จนทราบ UNC จริง
+- Get-PSDrive G / net use G: ไม่พบ mapping และ HKCU\Network\G ไม่คืน RemotePath ใน session นี้ จึงแปลง UNC ไม่ได้ ดู ISSUE-NAS-LAUNCHER; รอบนี้แก้เอกสาร ไม่รัน mock ซ้ำหรือทดสอบ Illustrator/NAS
+
+## 2026-12-23 — เพิ่ม main/selector สำหรับโหลดเวอร์ชันจาก NAS
+
+- เพิ่ม EPS MiXXX-main.js ตั้ง UNC จุดเดียว แสดง Mix-Normal/Mix-L007 แล้วใช้ $.evalFile โหลด MiXXX-selector.js; selector อ่านชื่อ folder vX.Y.Z ที่มี mix-normal.js/mix-l007.js เรียงเวอร์ชันตัวเลขใหม่สุดก่อน และโหลดเฉพาะหลังยืนยันเลือก
+- ตรวจ path/ไฟล์/โฟลเดอร์และแจ้ง error, Cancel ไม่โหลดโมดูล; ไม่แก้สคริปต์ Mix เดิมหรือการแก้ไขค้างของผู้ใช้
+- ไฟล์: EPS MiXXX-main.js, MiXXX-selector.js, tests/launcher-tests.js, NAS-LAUNCHER.md, CHANGELOG.md, HANDOFF.md, TROUBLESHOOTING.md
+- node tests/launcher-tests.js ผ่าน 11 mock checks; git diff --check ผ่าน (มีคำเตือน LF/CRLF) ยังไม่ได้รัน Illustrator/NAS; รอ UNC จริงและไฟล์โมดูลแต่ละโหมด ดู ISSUE-NAS-LAUNCHER
+
+## 2026-12-23 — CSV Mix รับ tolerance เป็น cm และรวมตัวแปลงหน่วย
+
+- เปลี่ยน config เป็น toleranceCm ค่า 0.10583333333333333 cm เทียบเท่า 3 pt เดิม เพิ่ม cmToPt/ptToCm ใช้ร่วมสำหรับ tolerance, minimumHeightCm, ขนาดกรอบ และระยะในข้อความเตือน
+- ไฟล์ EPS MiXXX-CSV-Mix-DEV.jsx และ HANDOFF.md; rowTolerancePt ยังใช้หน่วยตามชื่อเดิม
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 54 checks; ยังไม่ได้รัน Illustrator จริง
+
+## 2026-12-23 — CSV Mix แสดงรายละเอียด artwork ข้ามกรอบ
+
+- ข้อความเตือนระบุชื่อ/ชนิด object, เลเยอร์, ช่องที่เทียบ, bounds ซ้าย/บน/ขวา/ล่างหน่วย pt, tolerance และระยะล้ำแต่ละด้านหน่วย mm/pt เพื่อให้อ่านสาเหตุได้
+- ไฟล์ EPS MiXXX-CSV-Mix-DEV.jsx, tests/a1-dev-tests.js และเอกสารส่งต่องาน; รักษาค่า tolerancePt 3 ที่ผู้ใช้แก้ไว้ก่อนเริ่มงาน
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 54 checks รวมตรวจชื่อ ช่อง และระยะล้ำทั้งสี่ด้าน ยังไม่ได้รัน Illustrator กับ EPS ที่แจ้งปัญหา ดู ISSUE-CSV-BOUNDARY-DETAIL
+
 ## 2026-12-21 — เพิ่มสำเนา EPS MiXXX-CSV-Mix-DEV.jsx 0.1.12
 
 Mix โหลดแผน CSV โดยตรงเพื่อลดการเปิด EPS และข้าม OID อัปเดต filled ต่อชุด donor เพิ่มโหมด --csv-mix ใน tests/a1-dev-tests.js ผ่าน mock 48 checks และชุดเดิม 111 checks ยังไม่ได้จับเวลา Illustrator ดู ISSUE-CSV-MIX-SPEED ใน TROUBLESHOOTING.md และ HANDOFF.md

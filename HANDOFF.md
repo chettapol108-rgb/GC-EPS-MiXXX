@@ -1,6 +1,34 @@
 ﻿# Handoff
 
-อัปเดตล่าสุด: 2026-12-21
+อัปเดตล่าสุด: 2026-12-23
+
+## NAS launcher ล่าสุด
+
+- Scan ล่าสุดใช้ขนาดจริงเท่านั้น: checkbox แสดง 2 frames (21×29.7 cm), 3 frames (14.5×20 cm), 6 frames (7×12.5 cm); จำนวนเป็นชื่อ UI ไม่ใช่เงื่อนไข ไฟล์จำนวนช่องต่างกันรวมได้เมื่อขนาดตรงภายใน 0.1 pt; groupSheets เรียงขนาดจริง/path
+- selectionKey เปลี่ยนเป็น sizes: ต้อง Scan ใหม่; selectedSize แทน selectedCount ทั้ง Scan/loadPlan; planner/runtime ไม่บังคับ donor count เท่ากับ target แต่ยังตรวจจำนวนช่องของ target ตรงแผน; Node syntax + 10 size-selection/planner/CSV assertions ผ่าน ดู ISSUE-L007-SIZE-ONLY
+- CSV เพิ่ม frame_count/frame_width_cm/frame_height_cm/output_order; Mix โหลดลำดับจาก CSV; Master log OPEN_PLAN ระบุ TARGET→DONOR→VERIFY ล่วงหน้าตั้งแต่ Scan
+- planner/CSV reload/reject changed order 7 checks และ Scan→Mix mixed-path 5 checks ผ่านก่อนเพิ่ม runtime count guard; ยังไม่ทดสอบ Illustrator/NAS; schema ใหม่ต้องใช้ Destination ใหม่หรือเก็บ CSV detail/history คู่เก่าออกก่อน Scan ดู ISSUE-L007-SCAN-GROUPS
+
+- สถานะใหม่แทนสองโหมดด้านล่าง: mix-l007.js เลือก checkbox 2/3/6 รวมเฉพาะขนาดกรอบเท่ากัน 0.1 pt ทุกกรอบแถวเดียวกัน; Name/L007 ล้างและย้ายด้วยกัน เปิด SKU layer L00 อื่นที่เป็น sibling ใต้ L007 เฉพาะผลลัพธ์ยังว่าง; ชื่อ Mix ตามเดิม
+- จุดเข้า selectionKey/selectedCount, sameSize/planConsolidation, inspect/backgrounds/finalizeBackgrounds/run; Scan ใหม่เพื่อเก็บ selection ใน CSV; mock 9 checks ผ่าน ยังไม่ตรวจ full Scan→Mix หรือ Illustrator/NAS จริง ดู ISSUE-L007-FRAMES; ไม่แก้ Normal
+
+- `mix-l007.js` มี choice `L007 & L001/2/6` (default): ลบ L007 เฉพาะช่องว่างและ unhide SKU ด้านล่าง ไม่รวม/ย้าย/ล้างชิ้นงาน คงแต่ละไฟล์และตำแหน่งช่องเดิมตามคำยืนยันผู้ใช้; BG รองรับ L001/L002/L006-BG หรือ -B มี Group รายช่อง
+- choice `L007`: รวมงานตามแผนเดิม คงพื้นหลัง L007 ทุกช่อง ไม่ต้องมีคู่ SKU; ชื่อผลลัพธ์ถึง L007 + `-Mix-01.eps`, `-Mix-02.eps` ตามลำดับ output ทั้งรอบ รวมแผ่นสุดท้ายไม่เต็ม คงโฟลเดอร์ย่อย
+- จุดเข้า: mixChoice/l007Only, backgrounds/checkBackground/finalizeBackgrounds, outputFile/resultFile, csvPlan/loadPlan/run; CSV แยก MiXXX_L007_detail.csv/MiXXX_L007_history.csv เพิ่ม mix_mode/template_source ต้อง Scan ใหม่เมื่อเปลี่ยนโหมด ไม่ใช้แผน Normal
+- Node VM syntax และ inline mock 36 checks ผ่าน รวมสองโหมด, hidden SKU ทั้งสามแบบ, locked/stacking, Scan→Mix, mode mismatch, รวม 2+1 เทียบไม่รวม 1+1+1, ช่องแรกว่างไม่เลื่อนงาน และไฟล์ว่างทั้งแผ่น; self-check รันซ้ำใน ISSUE-L007-MODES (TROUBLESHOOTING.md)
+- ไม่แก้ mix-normal.js (hash เดิม), tests หรือ shared runtime; version 0.0.0 และ toleranceCm: 1 คงค่าที่พบก่อนเริ่มงาน ยังไม่ได้ทดสอบ Illustrator/NAS/EPS จริง; ขั้นถัดไปตรวจ ScriptUI และผล reopen ทั้งสองโหมด ดู ISSUE-L007-MODES และข้อจำกัด mock ฐานเดิม ISSUE-NORMAL-RENAME-TEST
+- เปลี่ยนชื่อ `EPS MiXXX-CSV-Mix-DEV.jsx` เป็น `mix-normal.js` version 0.1.12 สำหรับวาง `modules/Normal/v0.1.12/mix-normal.js`; คงเนื้อหารวม toleranceCm: 1 ที่มีอยู่ก่อน rename และปรับ test loader แล้ว
+- ผลล่าสุด: launcher ผ่าน 11 checks; CSV Mix test หยุดที่ cross-slot BG rejected ดู ISSUE-NORMAL-RENAME-TEST ใน TROUBLESHOOTING.md ยังไม่ได้ทดสอบ Illustrator
+- ติดตั้ง main ในโฟลเดอร์ Scripts ของ Illustrator บนเครื่อง; selector และ modules อยู่ NAS ตาม Tree ใน NAS-LAUNCHER.md โค้ดใช้ absolute UNC รองรับแล้ว ไม่ต้องแก้ logic
+- เพิ่ม `EPS MiXXX-main.js` → `MiXXX-selector.js` → `modules/{Normal|L007}/vX.Y.Z/mix-{normal|l007}.js` ด้วย `$.evalFile()`; Tree และวิธีติดตั้งอยู่ [NAS-LAUNCHER.md](NAS-LAUNCHER.md)
+- ผู้ใช้ยืนยัน root `G:\004 Program\illustrator-Stuff\EPS MiXXX` และจะวาง `.js` บน NAS เอง; โครงสร้างโมดูลตรงกับ selector แล้ว ไม่ต้องแปลงไฟล์ Mix เดิมเพื่อทำตัวโหลด
+- ตั้ง `nasPath` เป็น `//gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX` ตาม UNC ที่ผู้ใช้ยืนยันแล้ว
+- `node tests/launcher-tests.js` ผ่าน 11 mock checks ด้วยค่า path ใน main จริง; ขั้นถัดไปผู้ใช้จัดวางแล้วตรวจ ScriptUI และ evalFile บน Illustrator/NAS จริง ดู ISSUE-NAS-LAUNCHER ใน TROUBLESHOOTING.md
+- รักษาการแก้ไขค้างใน CSV Mix/tests และเอกสารเดิมไว้ สถานะ DEV ก่อนหน้านี้อยู่ด้านล่าง
+
+- CSV Mix เพิ่ม boundaryDetails ที่จุด Artwork crosses slot boundary แสดง object/ช่อง/bounds/tolerance และระยะล้ำแต่ละด้าน mm/pt; node tests/a1-dev-tests.js --csv-mix ผ่าน 54 checks
+- CSV Mix ตั้ง toleranceCm เป็น 0.10583333333333333 cm เทียบเท่า 3 pt เดิม ใช้ cmToPt/ptToCm ร่วมกับ minimumHeightCm/ขนาดกรอบ/ข้อความเตือน; rowTolerancePt ยังเป็น pt; mock ผ่าน 54 checks
+- ยังรอ Scan EPS 9999-ALL-N017-10-MIX-01.eps ใน Illustrator เพื่ออ่านค่ากรอบจริง ดู ISSUE-CSV-BOUNDARY-DETAIL ใน TROUBLESHOOTING.md
 
 ## DEV ปัจจุบัน — 0.1.11
 

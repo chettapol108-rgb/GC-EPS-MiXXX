@@ -3,7 +3,7 @@
 var code;
 if (typeof require==="function") {
     var csvMix=process.argv.indexOf("--csv-mix")>=0;
-    code=require("fs").readFileSync(csvMix?"EPS MiXXX-CSV-Mix-DEV.jsx":"EPS MiXXX-0.1-DEV.jsx","utf8");
+    code=require("fs").readFileSync(csvMix?"mix-normal.js":"EPS MiXXX-0.1-DEV.jsx","utf8");
     var WScript={Echo:function(value){console.log(value);}};
 } else {
     var stream=new ActiveXObject("ADODB.Stream");
@@ -142,6 +142,14 @@ var app={documents:[],coordinateSystem:5,userInteractionLevel:6,executeMenuComma
  return d;
 }};
 if(csvMix) {
+    var crossing=fixture(false), boundaryMessage="";
+    group("N1",crossing.art,[-10,110,110,-10]);
+    try {api.inspect(crossing.doc,true);} catch(error) {boundaryMessage=error.message;}
+    ok(boundaryMessage.indexOf("Object: GroupItem 'N1'")>=0 && boundaryMessage.indexOf("Compared slot: #1")>=0,"boundary identifies object and compared slot");
+    ["Left","Top","Right","Bottom"].forEach(function(side){
+        ok(boundaryMessage.indexOf(side+": 3.528 mm (10.00 pt)")>=0,"boundary reports "+side+" excess in mm and pt");
+    });
+    ok(boundaryMessage.indexOf("Slot: 0.00, 100.00, 100.00, 0.00")>=0 && boundaryMessage.indexOf("Tolerance:")>=0,"boundary reports slot bounds and tolerance");
     [0,1,2,3].forEach(function(incomingCapacity){
         files={};outputs={};alerts=[];inputNames=["A.eps","B.eps"];
         var mixing=false,reads=[];
