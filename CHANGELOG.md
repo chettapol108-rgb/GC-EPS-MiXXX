@@ -1,5 +1,53 @@
 # Changelog
 
+## 2026-12-24 — เพิ่มเวลา COLLECT_LAYER และรายละเอียด CutLine ใน L007
+
+- mix-l007.js: PASS COLLECT_LAYER เพิ่ม Elapsed หน่วยวินาทีรวม sublayers; หลัง START COLLECT_FRAMES ระบุ fields/thresholds และ log แต่ละ CutLine path: bounds pt, ขนาด cm, Accepted หรือข้ามเพราะไม่ใช่สี่เหลี่ยม ลง debug log
+- Node syntax และ mock 6 assertions ผ่าน รวม log/การคัดกรอบเดิมและ elapsed ทั้ง parent/child; ยังไม่ทดสอบ Illustrator หรือวัดผลกระทบ I/O; ไม่แก้ Normal/tests เดิม อัปเดต HANDOFF.md/TROUBLESHOOTING.md ดู ISSUE-L007-COLLECT-LOG
+
+## 2026-12-24 — Normal เลือกเลเยอร์จาก config และจับ A1 เฉพาะกรอบที่เหลือ
+
+- `mix-normal.js`: เพิ่ม transferLayers/afterMove ตามรูปแบบ L007 ค่าเริ่มต้น Name, Artwork, FC Frame, OID (opacity 0%); matcher exact/startsWith/endsWith แบบ case-sensitive กฎแรกชนะ ลูกสืบทอดกฎแม่ ชื่อที่ไม่มีไม่ error และไม่บังคับ Name
+- prepareLayers เปิด/ปลดล็อก selected layers/ancestors และวัตถุ; collect/clear ไม่ตรวจ hidden/locked ซ้ำ; layerFor เปิดทางปลายทาง; finishLayers ตั้งสถานะก่อน save และตรวจหลัง reopen; CutLine ทั้ง subtree ยกเว้นเสมอ
+- identify เริ่มจาก A1 หรือ suffix -A1/_A1 ที่มีข้อความ ย้อนหา N-prefix Group และใช้จุดกลางค้นเฉพาะ available slots หยุดเมื่อพบแล้วนำกรอบออก; ไม่พบข้ามกลุ่มพร้อม log (รวม duplicate ที่ไม่มีกรอบเหลือ); OID ยังใช้ group text→Barcode แบบเดิม ไม่เพิ่ม OID-layer lookup จาก L007
+- ถอด MAP_BACKGROUNDS/FINALIZE_BACKGROUNDS, helpers และ guards ที่พึ่ง BG ใน Scan/Mix/verify; คงตัวตรวจ artwork คาบช่องทั่วไปและพื้นหลังสี่เหลี่ยมเต็มแผ่นเดิม เพื่อลดผลกระทบส่วนอื่น
+- เพิ่มคอลัมน์ layer_config ใน CSV และตรวจ signature ก่อน Mix; CSV schema เดิมต้องใช้ Destination ใหม่หรือเก็บ detail/history คู่เดิมก่อน Scan ใหม่; ไม่ย้าย/ลบ CSV ของผู้ใช้
+- เพิ่ม tests/normal-tests.js ใช้ mock fixture/runtime เดิม และเปลี่ยนทางเข้า --csv-mix ใน tests/a1-dev-tests.js ให้เรียกชุด Normal ใหม่แทน BG assertions ที่เลิกใช้; คำสั่งนี้ผ่าน 39 checks รวม syntax และ Scan→Mix/partial donor/state/cleanup/negative cases
+- อัปเดต HANDOFF.md/TROUBLESHOOTING.md ดู ISSUE-NORMAL-LAYER-CONFIG; SHA256 mix-l007.js ตรงก่อนแก้ ไม่แก้ไฟล์นั้น; ยังไม่ทดสอบ Illustrator/EPS จริงหรือจับเวลา และไม่เปลี่ยน version/tolerance
+- git diff --check เฉพาะ mix-normal.js/tests/a1-dev-tests.js/HANDOFF.md/CHANGELOG.md ผ่าน; ทั้ง working tree พบ whitespace เดิมใน L007 และท้าย TROUBLESHOOTING ไม่แก้ส่วนนั้น
+
+## 2026-12-24 — จับคู่งานจาก A1 และข้ามกรอบที่จับคู่แล้ว
+
+- mix-l007.js: identify เริ่มจากข้อความ A1 ที่ไม่ว่าง ย้อนหากลุ่มแม่ใกล้สุดชื่อขึ้นต้น N รองรับชื่อ A1 ตรงตัวหรือ suffix -A1/_A1; ใช้จุดกลางค้นเฉพาะกรอบที่เหลือและหยุดเมื่อพบ นำกรอบนั้นออกทันที; ไม่พบกรอบว่างตรงกันให้หยุด
+- prepareLayers ยังคงเปิด/ปลดล็อกวัตถุโดยตรง ตัด editable/protectedContents ใน COLLECT_LAYER และลบ helper ที่ไม่ใช้; Barcode fallback รองรับชื่อกลุ่ม N-prefix ตามกฎใหม่
+- Node syntax และ inline mock 8 assertions ผ่าน: A1 มี/ไม่มีข้อความ, N-prefix, ไม่อ่านกรอบที่จับคู่แล้วซ้ำ, duplicate/outside หยุด, OID fallback และไม่มี protectedContents; ยังไม่ทดสอบ Illustrator/EPS หรือจับเวลา ดู ISSUE-L007-A1-UNMATCHED
+- อัปเดต HANDOFF.md/TROUBLESHOOTING.md; ไม่แก้ Normal หรือ shared runtime
+
+## 2026-12-24 — ลดการตรวจซ้ำก่อนล้างช่องว่าง L007
+
+- mix-l007.js: CLEAR_EMPTY_SLOTS ใช้ผลตรวจ hidden/locked ของ inspect โดยไม่ไล่สมาชิกซ้ำ ครอบคลุม Name, L007, FC Frame และ OID; ยังคงลบทีละรายการและตรวจผลช่องหลังล้าง
+- Node syntax และ mock 4 assertions ผ่าน; ยังไม่วัดเวลาหรือทดสอบ Illustrator/EPS จริง ดู ISSUE-L007-CLEAR-SPEED; อัปเดต HANDOFF.md และ TROUBLESHOOTING.md
+
+## 2026-12-24 — อ่าน OID layer ก่อน Name/Barcode
+
+- mix-l007.js: เพิ่ม oidLayerValues อ่าน TextFrame ใต้ layer ชื่อตรง OID รวมกลุ่ม/เลเยอร์ย่อย จับคู่ช่องด้วยจุดกลาง; identify ใช้ผลก่อน resolveOID เดิม เฉพาะช่อง used และไม่ skipOID; ไม่เปลี่ยนกฎ occupied หรือ Barcode
+- validOID/string คงเดิม, status oid_layer, หลายค่าต่างกันเป็น conflict; ไม่มี/invalid fallback, นอกกรอบข้าม; ต้อง Scan ใหม่เพื่ออัปเดต OID ใน CSV
+- unit 14 assertions และ Scan→Mix/CSV/cleanup 4 assertions ผ่าน; integration mock แรกไม่มี duplicate บน TextFrame จึงใช้ Group fixture ที่รองรับแล้วผ่าน ไม่แก้ production transfer; ยังไม่ทดสอบ Illustrator จริง
+- ไฟล์ mix-l007.js/HANDOFF.md/CHANGELOG.md/TROUBLESHOOTING.md; ไม่แก้ Normal หรือ shared runtime/tests เดิม ดู ISSUE-L007-OID-LAYER-FIRST
+
+## 2026-12-24 — เพิ่ม opacity ทางเลือกให้สถานะเลเยอร์หลังรวม L007
+
+- mix-l007.js: afterMove.opacity รับตัวเลข finite 0–100 ไม่ระบุคงเดิม; ตั้งก่อนล็อก output ตรวจหลัง reopen tolerance 0.01 และรวม signature ใน CSV เฉพาะเมื่อระบุค่า ต้อง Scan ใหม่เมื่อเปลี่ยน
+- กฎที่ไม่มี layer ตรงไม่ทำให้ error; ไม่เปลี่ยนข้อกำหนด Name/SKU ของ workflow; รักษา FC Frame rule ที่ผู้ใช้เพิ่ม ไม่แก้ Normal
+- Node syntax และ 13 opacity assertions + missing-layer no-op ผ่าน: omitted/0/45.5/100, invalid values, mismatch และ signature; ยังไม่ทดสอบ Illustrator จริง อัปเดต HANDOFF/TROUBLESHOOTING ดู ISSUE-L007-LAYER-OPACITY
+
+## 2026-12-24 — ตั้งกฎเลือกเลเยอร์และสถานะหลังย้ายใน L007
+
+- เพิ่ม GC_CONFIG.transferLayers จับชื่อ case-sensitive แบบ exact/startsWith/endsWith และ afterMove.visible/locked; ค่าเริ่มต้น Name exact กับ L007 prefix; กฎแรกที่ตรงชนะ ลูกสืบทอดจากแม่ได้ โดยยกเว้น CutLine
+- prepareLayers เปิด/ปลดล็อก selected layers/ancestors และ object ภายในก่อน inspect/ย้าย; layerFor เปิดเส้นทางปลายทาง; finishLayers ใช้สถานะหลังรวมก่อน save และตรวจหลัง reopen ก่อน normalize เพื่ออ่านงาน; ไม่ save source
+- signature config ลง CSV mix_mode ป้องกันแผนเก่าหลังเปลี่ยนกฎ พร้อม validate config; ต้อง Scan ใหม่; ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md ไม่แก้ Normal/shared runtime/tests เดิม
+- Node VM syntax + mock 20 checks ผ่าน รวม 3 match modes, case sensitivity, hidden/locked children/ancestors, afterMove/verify mismatch, invalid rules/signature และ Scan→Mix hidden/locked inputs; ยังไม่ทดสอบ Illustrator/NAS จริง ดู ISSUE-L007-LAYER-CONFIG
+
 ## 2026-12-23 — ใช้ขนาดจริงเลือกกลุ่ม L007 จำนวนกรอบเป็นเพียงป้าย UI
 
 - mix-l007.js เปลี่ยน selectedCount เป็น selectedSize เทียบ 21×29.7 / 14.5×20 / 7×12.5 cm ภายใน 0.1 pt; checkbox แสดงขนาดพร้อมชื่อ 2/3/6 frames

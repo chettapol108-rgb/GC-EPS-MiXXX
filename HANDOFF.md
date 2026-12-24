@@ -1,8 +1,38 @@
 ﻿# Handoff
 
-อัปเดตล่าสุด: 2026-12-23
+อัปเดตล่าสุด: 2026-12-24
+
+- L007 ล่าสุด: PASS COLLECT_LAYER มี Elapsed รวม sublayers; หลัง START COLLECT_FRAMES/CutLine เพิ่ม fields/thresholds และรายละเอียดแต่ละ path ใน debug log; Node syntax + mock 6 assertions ผ่าน ยังไม่ทดสอบ Illustrator/I/O ดู ISSUE-L007-COLLECT-LOG; รักษางาน Normal/tests ที่แก้ค้างไว้
+
+## Normal ล่าสุด
+
+- `mix-normal.js` ใช้ `GC_CONFIG.transferLayers` เลือก Name/Artwork exact, FC Frame prefix และ OID exact (opacity 0%); ชื่อที่ไม่มีข้ามได้ ไม่บังคับ Name; กฎ/afterMove แบบ L007 แต่ไม่แก้ L007
+- จุดเข้า `prepareLayers → inspect/identify → walk`, `layerFor`, `finishLayers`: เปิด/ปลดล็อก selected layers/ancestors และ objects โดยตรง; collect/clear ไม่ตรวจ hidden/locked ซ้ำ; หลังย้ายใช้ afterMove และตรวจสถานะก่อน inspect ผลที่เปิดกลับ
+- A1 มี content → Group แม่ใกล้สุดชื่อขึ้นต้น N → จุดกลางค้นเฉพาะกรอบที่ยังไม่ถูกจับคู่แล้วนำออก; A1 นอกกรอบ/ไม่มีกรอบเหลือข้ามทั้งกลุ่มพร้อม log `Skipped unmatched A1` จึงไม่แยก duplicate ออกจาก outside; artwork ทั่วไปยังตรวจคาบช่อง
+- ถอด MAP/FINALIZE_BACKGROUNDS และเงื่อนไขพื้นหลังทั้งหมด; BG ภายใต้ selected layer เป็น artwork ปกติ ส่วนที่ไม่เลือกคงอยู่ใน target
+- CSV เพิ่ม `layer_config` ตรวจตอน loadPlan: ใช้ Destination ใหม่ หรือเก็บ detail/history คู่เดิมออกก่อน Scan ใหม่; Scan ทับ CSV schema เก่าไม่ได้; เปลี่ยน config ต้อง Scan ใหม่
+- `node tests/a1-dev-tests.js --csv-mix` ผ่าน 39 checks ชุดใหม่ `tests/normal-tests.js` รวม Node VM syntax, Scan→Mix, partial donor/compact, state/opacity, config/schema mismatch, failed removal/open และ cleanup; ชุด BG เก่าไม่ใช่เกณฑ์ Normal แล้ว ดู ISSUE-NORMAL-LAYER-CONFIG ใน TROUBLESHOOTING.md
+- ยังไม่ทดสอบ Illustrator/EPS จริงหรือวัดเวลา; version 0.1.12 และ toleranceCm 1 คงเดิม; ขั้นถัดไปทดสอบ EPS จริงด้วย CSV ใหม่ ตรวจเลเยอร์ที่เลือกและ A1 ที่ถูกข้าม
+- diff --check เฉพาะ Normal/test runner/HANDOFF/CHANGELOG ผ่าน; ทั้ง working tree ยังมี whitespace เดิมใน mix-l007.js และท้าย TROUBLESHOOTING.md ไม่แก้นอกส่วนงาน; hash L007 ตรงก่อนเริ่ม
 
 ## NAS launcher ล่าสุด
+
+- ล่าสุด identify เริ่มจาก A1 มีข้อความ → parent Group ชื่อขึ้นต้น N → จุดกลางจับคู่เฉพาะกรอบที่ยังว่าง แล้วนำกรอบออกจากรายการ; duplicate/outside หยุดด้วย A1 outside unmatched slots; ตรวจจาก Name ตามเดิม และต้อง Scan ใหม่หลังเปลี่ยนกฎจับคู่
+- COLLECT_LAYER ไม่ตรวจ locked/hidden ซ้ำแล้ว ใช้ prepareLayers เปิด/ปลดล็อกโดยตรง; protectedContents ถูกลบ จึงแทนแนวทาง clear speed รายการก่อนหน้า; Node syntax + mock 8 assertions ผ่าน ยังรอ EPS/Illustrator จริง ดู ISSUE-L007-A1-UNMATCHED
+
+- CLEAR_EMPTY_SLOTS ใช้ผลตรวจ hidden/locked จาก inspect แล้วลบวัตถุในช่องว่างโดยไม่ตรวจสมาชิกซ้ำ; ยังลบทีละรายการและ VERIFY_CLEARED_SLOTS ตามเดิม; Node syntax + mock 4 assertions ผ่าน ยังไม่วัดเวลา Illustrator จริง ดู ISSUE-L007-CLEAR-SPEED
+
+- OID ล่าสุด: identify เรียก oidLayerValues ครั้งเดียวต่อ Scan อ่าน TextFrame ภายใน layer ชื่อตรง OID (รวม group/sublayer) จับคู่ด้วยจุดกลางเทียบช่องแบบเดียวกับ A1; ใช้ก่อน resolveOID เดิม (Name text→Barcode), status oid_layer; validOID 14–19 alphanumeric มีตัวเลขยังคงเดิม รักษาศูนย์นำหน้า
+- OID layer ไม่เปลี่ยน used (ยังอิง Name A1), ต่างค่าช่องเดียวเป็น conflict, ไม่มี/invalid จึง fallback, นอกช่องข้าม, read error เก็บสถานะไม่เลือกค่าเดา; Mix skipOID เหมือนเดิม ต้อง Scan ใหม่เพื่อได้ค่าแบบใหม่
+- ตรวจ unit 14 assertions และ Scan→Mix/CSV/cleanup 4 assertions ผ่าน; mock รอบแรก TextFrame ไม่มี duplicate จึงแก้ fixture integration ให้ห่อ Group ที่มี mock duplicate แล้วผ่าน ไม่เปลี่ยน transfer จริง; ยังไม่ทดสอบ Illustrator/EPS จริง ดู ISSUE-L007-OID-LAYER-FIRST; ไม่แก้ Normal
+
+- afterMove.opacity เป็น optional number 0–100 (ไม่ระบุคง opacity เดิม), finishLayers ใช้ก่อนล็อกและ verify หลัง reopen tolerance 0.01; layerConfigKey validate/signature ค่า opacity เปลี่ยนแล้วต้อง Scan ใหม่ กฎที่หา layer ไม่พบข้ามได้ แต่ Name anchor และ SKU เมื่อมีช่องว่างยังจำเป็นตาม workflow
+- รักษากฎ FC Frame ที่ผู้ใช้เพิ่มไว้ก่อนเริ่มรอบนี้; Node syntax/13 opacity assertions + missing-layer no-op ผ่าน ยังไม่ทดสอบ EPS/Illustrator จริง ดู ISSUE-L007-LAYER-OPACITY
+
+- L007 เพิ่ม GC_CONFIG.transferLayers: [{match:"exact",name:"Name",afterMove:{visible:true,locked:false}},{match:"startsWith",name:"L007",afterMove:{visible:true,locked:false}}]; รองรับ endsWith ด้วย แยกตัวพิมพ์ กฎแรกที่ตรงชนะ sublayer รับกฎแม่เว้นแต่มีกฎตัวเอง; CutLine ยกเว้นเสมอ
+- inspect→prepareLayers เปิด/ปลดล็อก selected layers/ancestors และ unhide/unlock objects ใน selected subtree; layerFor เปิดเส้นทางปลายทางด้วย; finishLayers ใช้ afterMove หลัง finalization ก่อน save และตรวจสถานะหลัง reopen ก่อน inspect เตรียมใหม่ ต้นฉบับปิดไม่ save
+- layerConfigKey ตรวจ config และรวม signature ใน CSV mix_mode เปลี่ยนกฎ/afterMove ต้อง Scan ใหม่; anchor ยังใช้ Name ตามระบบเดิม; ไม่เลือก SKU มา transfer โดย default; หาก ancestor เดิมซ่อน/ล็อกจะถูกเปิดเพื่อเข้าถึง selected child
+- Node syntax + 20 mock checks ผ่าน รวม matcher/precedence พื้นฐาน, hidden/locked objects, ancestors, afterMove hidden+locked, verify mismatch, invalid config, signature และ Scan→Mix hidden/locked inputs; ยังไม่ทดสอบ Illustrator/NAS จริง ดู ISSUE-L007-LAYER-CONFIG; ไม่แก้ mix-normal.js
 
 - Scan ล่าสุดใช้ขนาดจริงเท่านั้น: checkbox แสดง 2 frames (21×29.7 cm), 3 frames (14.5×20 cm), 6 frames (7×12.5 cm); จำนวนเป็นชื่อ UI ไม่ใช่เงื่อนไข ไฟล์จำนวนช่องต่างกันรวมได้เมื่อขนาดตรงภายใน 0.1 pt; groupSheets เรียงขนาดจริง/path
 - selectionKey เปลี่ยนเป็น sizes: ต้อง Scan ใหม่; selectedSize แทน selectedCount ทั้ง Scan/loadPlan; planner/runtime ไม่บังคับ donor count เท่ากับ target แต่ยังตรวจจำนวนช่องของ target ตรงแผน; Node syntax + 10 size-selection/planner/CSV assertions ผ่าน ดู ISSUE-L007-SIZE-ONLY

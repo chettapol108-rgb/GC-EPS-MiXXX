@@ -3,6 +3,7 @@
 var code;
 if (typeof require==="function") {
     var csvMix=process.argv.indexOf("--csv-mix")>=0;
+    if(csvMix) {require("./normal-tests.js");process.exit(0);}
     code=require("fs").readFileSync(csvMix?"mix-normal.js":"EPS MiXXX-0.1-DEV.jsx","utf8");
     var WScript={Echo:function(value){console.log(value);}};
 } else {
