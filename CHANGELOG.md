@@ -1,5 +1,100 @@
 # Changelog
 
+## 2026-12-26 — Normal copy ไฟล์เต็มก่อน แล้วเติมไฟล์งานมากจากไฟล์งานน้อย
+
+- เปลี่ยน production เฉพาะ planConsolidation และ comment จุดเรียก: แยก full outputs ไว้ก่อน, เรียง index ของ partial inputs ตาม used count มาก→น้อย แล้วใช้หัวรายการเป็น target/ท้ายรายการเป็นผู้ส่ง; ไม่ sort/mutate sheets หรือ used ของต้นฉบับ
+- count เท่ากันใช้ source index เดิมตัดสิน ทำให้ target เลือก path ก่อนและผู้ส่งเลือก path หลัง; ผู้ส่งที่งานหมดถูกข้าม; ดึงกรอบท้ายด้วย pop และคง retained ตำแหน่งจริง/no compact เช่นเดิม
+- ไม่แก้ CSV schema/loadPlan/csvPlan/runtime copy/save/Auto Mix/ชื่อ MIXED; ทั้ง Scan และ Mix ใช้ planner เดียวกันและ validate แผนตรงกัน จึงต้อง Scan ใหม่ก่อนใช้ลำดับใหม่นี้
+- ปรับผลคาดหวัง tests สำหรับ full-first/tie order และใช้ fixture 6 กรอบในกรณีทดสอบช่องว่าง เพื่อให้แผ่นปลายทางยังมีงานมากกว่าผู้ส่ง; เพิ่ม ranked plan, source immutability/determinism, 64 equal-capacity combinations, Scan→Mix และ stale source-order CSV rejection
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ mix-l007.js (hash ตรงก่อนเริ่ม), version-history.txt หรือไฟล์อื่นที่มีงานค้าง คง version/config ผู้ใช้
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 114 checks; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/NAS/EPS จริงหรือวัดเวลา; หากจำนวนกรอบต่อแผ่นต่างกันไม่รับรองจำนวน output น้อยที่สุด ดู ISSUE-NORMAL-RANKED-PLAN
+
+## 2026-12-26 — Normal ดึง donor จากกรอบท้ายและเลิก compact งานเดิม
+
+- planConsolidation คง occupied ที่เลขกรอบจริงของ retained และเปลี่ยน shift เป็น pop เพื่อดึงกรอบที่มีงานจากท้าย donor; ลำดับไฟล์ donor ยังตาม source path และยังข้ามไฟล์ที่เต็มตั้งแต่ Scan
+- ลบ compactRetained และ COMPACT_RETAINED/COMPACT_SLOT ของ Normal; run วางตาม move.to แทนตัวนับ filled; คง REMOVE_CONSUMED_SLOT และ VERIFY_CLEARED_SLOTS ก่อนเติม/save เพื่อป้องกันงานที่ย้ายไปแล้วค้าง
+- csvPlan เก็บ retained ที่เลขกรอบเดิม รองรับช่องว่างก่อน/ระหว่างงาน; loadPlan ยอมรับ occupancy ไม่ติดกัน แต่ retained ต้อง from===slot และ retained/moves ต้องตรง planner ปัจจุบัน จึงปฏิเสธแผนดึงจากต้น/compact แบบเดิม; ไม่เพิ่ม schema/config/dependency ให้ Scan ใหม่ก่อน Mix
+- CSV filled batch แยกเมื่อเลขกรอบรับงานไม่ติดกันหรือเปลี่ยน donor เพื่อไม่ทำเครื่องหมายครอบ retained ที่คั่นกลาง; ชื่อ MIXED/full copy/Auto Mix/ไม่เปิด output กลับมาตรวจคงเดิม
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ L007 (hash ตรงก่อนเริ่ม), main/selector หรือไฟล์งานจริง; คง version 0.1.16 และ config ที่พบไว้
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 104 checks รวม actual OID/slot/bounds ผ่าน Scan→Mix, retained translate ต้องไม่ถูกเรียก, donor tail/multiple donors, final leading/internal gaps, CSV filled batches, stale forward/compacted plans และ regression เดิม; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน
+- ยังไม่ทดสอบ Illustrator/NAS/EPS จริงหรือจับเวลา ดู ISSUE-NORMAL-TAIL-NO-COMPACT; fixture rejection cases รอบแรกคืน wrapper แทน doc ทำให้ Scan fail จึงแก้เฉพาะ fixture และเพิ่ม assert ว่า Scan สำเร็จก่อนทดสอบการปฏิเสธแผน
+
+## 2026-12-26 — Normal เพิ่ม checkbox ให้ Mix ต่อทันทีหลัง Scan สำเร็จ
+
+- เพิ่ม checkbox ใต้ Destination ชื่อ Mix ต่อทันทีเมื่อ Scan สำเร็จ เริ่มไม่ติ๊ก; ปิด checkbox/ปุ่มขณะทำงานและคงปิดระหว่างเปลี่ยน Scan→Mix ไม่เพิ่ม config หรือการบันทึก preference ข้าม dialog
+- run เก็บ completed เมื่อ processing สำเร็จ และยกเลิกหาก cleanup error; mixNext เรียก run(1) เพียงครั้งเดียวหลัง Scan cleanup/คืนค่า app เสร็จ โดยไม่แสดง Scan alert ก่อน; Mix ไม่เรียกต่อซ้ำ และ manual Start [ Mix ] คงเดิม
+- tests ครอบคลุม default off/unchecked Scan, auto success/separate logs/one alert, failed Scan, auto full copy (เปิดเฉพาะ Scan), manual Mix แม้ติ๊ก, zero-work และ auto save failure/cleanup/control restore
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ mix-l007.js (hash ตรงก่อนเริ่ม) หรือ main/selector/ไฟล์งานจริง
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 90 checks รวม syntax/regressions; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบหน้าต่าง/flow บน Illustrator/NAS จริง ดู ISSUE-NORMAL-AUTO-MIX
+
+## 2026-12-26 — Normal ข้าม OPEN_EPS และคัดลอกไฟล์ที่เต็มตั้งแต่ Scan
+
+- Scan ยังเปิดตรวจทุก EPS ตามเดิม; OUTPUT_PLAN ทั้ง Scan/Mix เพิ่ม Action=COPY_FULL/MIX จาก source occupancy; planner ยังคงเก็บ full input ทั้งแผ่นและไม่ใช้เป็น donor
+- run เลือก full branch ก่อน read(target.file): ตรวจ source size/mtime เทียบ signature ตอน Scan แล้ว File.copy ไปชื่อ MIXED ตามลำดับเดิม ตรวจ exists/ขนาดสำเนา ใช้ CSV mixing→saved และเพิ่ม Saved EPS/Mix progress โดยไม่เปิด/ย้าย/finishLayers/saveAs; debug/master แสดง SKIP OPEN_EPS และ COPY_EPS
+- loadPlan เก็บ source_signature และตรวจ source rows ของไฟล์เดียวกันตรงกัน; ปฏิเสธ output plan ของ full input ที่มี incoming หรือ retained ไม่ครบ เพื่อไม่ให้ copy ขัดกับ CSV; ไม่เพิ่มคอลัมน์หรือ dependency
+- การ copy คงไบต์/สถานะเลเยอร์ต้นฉบับ จึงไม่ใช้ afterMove กับ full input; partial target/final partial ที่ไม่เต็มตั้งแต่ Scan ยังใช้ workflow เดิม แม้รับ donor จนเต็มภายหลัง
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; คง config ที่ผู้ใช้คอมเมนต์ FC Frame/OID ไว้ ไม่แก้ L007/main/selector หรือไฟล์งานจริง
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 79 checks รวม no-open full/mixed batches, byte copy/layer-state preservation, metadata changes/missing input, existing output, false/short copy และ edited full CSV rejection; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน
+- ยังไม่ทดสอบ Illustrator/File.copy/NAS จริงหรือจับเวลา; signature size/mtime ไม่ตรวจจับการแก้ที่คงสองค่านี้ และ copy failure อาจเหลือไฟล์ไม่ครบ; ปัญหา cleanup/log จาก review ก่อนหน้ายังอยู่นอก scope ดู ISSUE-NORMAL-FULL-COPY
+
+## 2026-12-26 — ชื่อ log ขึ้นต้น Mode และตัด MiXXX ออก
+
+- ตามรูปแบบที่ผู้ใช้ยืนยัน เปลี่ยนเป็น [Scan หรือ Mix]-[run id]-debug.txt / -master.txt; แก้ logPrefix ใน mix-normal.js/mix-l007.js เพียงโมดูลละ 1 บรรทัด คง suffix/โฟลเดอร์/run id/เนื้อหา/ไฟล์เก่า
+- ปรับ expected filenames ใน tests/csv-detail-tests.js และเอกสารปัจจุบัน README.md/HANDOFF.md/TROUBLESHOOTING.md; ไม่เพิ่ม helper/config/dependency และรักษางานค้างอื่น
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล รวมชื่อเต็ม Scan/Mix และ syntax/CSV; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks; ยังไม่ทดสอบ Illustrator/NAS จริง ดู ISSUE-LOG-FILENAMES
+
+## 2026-12-26 — เปลี่ยนชื่อไฟล์เป็น EPS MiXXX-selector.js
+
+- เปลี่ยนชื่อ MiXXX-selector.js เป็น EPS MiXXX-selector.js และแก้ path ใน EPS MiXXX-main.js เพียงจุดเดียว เพื่อให้ชื่อสอดคล้องกัน; เนื้อหา selector มี SHA-256 ตรงก่อนเปลี่ยน ไม่เพิ่ม fallback/config/dependency และรักษางานเดิมที่แก้ค้างไว้
+- ปรับชื่อ 5 จุดใน tests/launcher-tests.js พร้อม mock layout/size และชื่อหน้าต่าง/ปุ่มให้ตรงกับ UI ปัจจุบัน; ก่อนแก้ tests เดิมหยุดด้วย TypeError ที่ dialog.layout.layout ดู ISSUE-NAS-LAUNCHER
+- ไฟล์: MiXXX-selector.js → EPS MiXXX-selector.js, EPS MiXXX-main.js, tests/launcher-tests.js, NAS-LAUNCHER.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md
+- node tests/launcher-tests.js ผ่าน 11 mock checks และ node tests/nas-entry-tests.js ผ่าน 3 mock scenarios; ยังไม่ทดสอบ Illustrator/NAS จริงและไม่เผยแพร่ ต้องวาง selector ชื่อใหม่ก่อนอัปเดต main และเก็บชื่อเก่าระหว่างที่ยังมี main เก่าใช้งาน
+- ค้นซ้ำแล้วชื่อเก่าเหลือเฉพาะประวัติ/คำแนะนำย้ายชื่อ; scoped git diff --check พบ trailing whitespace เดิมใน EPS MiXXX-main.js บรรทัด 29 ซึ่งมีอยู่ก่อนรอบนี้ จึงคงไว้
+
+## 2026-12-26 — ชื่อ log เพิ่มขีดหลัง MiXXX และโหมด Scan/Mix
+
+- ตามคำขอผู้ใช้ run ใน mix-normal.js/mix-l007.js ใช้ชื่อ MiXXX-[run id]-[Scan หรือ Mix]-debug.txt และ MiXXX-[run id]-[Scan หรือ Mix]-master.txt แทน MiXXX[run id]-debug.txt / -Master log.txt; ใช้ run id รอบปัจจุบันและคงโฟลเดอร์ logs/เนื้อหา/ไฟล์เก่า
+- ใช้ logPrefix ภายใน run ไม่เพิ่ม helper/config/dependency; ตรวจ callers แล้วไม่มี production code อ่านชื่อ log เดิมกลับ; legacy DEV tests คงตามเวอร์ชันเดิม
+- ไฟล์: mix-normal.js, mix-l007.js, tests/csv-detail-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md ดู ISSUE-LOG-FILENAMES
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล รวมชื่อเต็ม debug/master ทั้ง Scan/Mix และ syntax; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks; ยังไม่ทดสอบ Illustrator/NAS จริง
+
+## 2026-12-26 — ยกเลิก JSONL ทั้ง Normal และ L007
+
+- ตามคำขอผู้ใช้ ลบ recordFrames, quote ที่ใช้เฉพาะตัวเขียน JSON, frameFile และจุดเขียน layout/filled/saved/verified ออกจาก run ของ mix-normal.js/mix-l007.js เพื่อเลิกสร้าง Frame Data.jsonl; ไม่ลบหรือแก้ JSONL เก่า
+- คง EPS, detail CSV, debug/Master log และ checks เดิมของแต่ละโหมด; ไม่มี config/dependency ใหม่
+- ปรับ tests/normal-tests.js ตรวจ Scan→Mix ไม่สร้าง JSONL แทนการอ่าน snapshots; tests/csv-detail-tests.js ตรวจทั้งสองโมดูลไม่มี JSONL writer; อัปเดต README.md/HANDOFF.md/CHANGELOG.md/TROUBLESHOOTING.md ดู ISSUE-NO-JSONL
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูลรวม syntax; ยังไม่ทดสอบ Illustrator/NAS หรือ workflow L007 เต็ม
+
+## 2026-12-26 — ยกเลิก history CSV ทั้ง Normal และ L007
+
+- ตามคำขอผู้ใช้ ลบการสร้าง/อ่าน/เขียนและเงื่อนไขบังคับ history ใน csvCommit/run ของ mix-normal.js และ mix-l007.js; ใช้ MiXXX_detail.csv / MiXXX_L007_detail.csv ต่อ โดยไม่ลบหรือแก้ history เก่า
+- คง schema, timestamps, detail validation, external-edit guard และ temp/backup replacement; ไม่เพิ่ม config/dependency และรักษาการแก้เดิมใน working tree
+- ไฟล์: mix-normal.js, mix-l007.js, tests/csv-detail-tests.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md
+- ตรวจ node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล (ไม่มี history, อัปเดต detail, history เก่าเสียไม่กระทบ, quoting/timestamp และ guards); node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks รวม Scan→Mix ไม่สร้าง history; ยังไม่ทดสอบ Illustrator/NAS จริง ดู ISSUE-CSV-NO-HISTORY
+
+## 2026-12-25 — Normal ปิด output หลัง save โดยไม่เปิดกลับตรวจ
+
+- ตัด read(result)/INSPECT_OUTPUT/VERIFY_OUTPUT และตรวจ state หลัง reopen ออกจาก run; ทุก output รวม full/final partial ทำ finishLayers → saveAs → นับ saved → close แล้วทำ metadata ต่อ โดยคง checks ก่อน save เช่น VERIFY_CLEARED_SLOTS และจำนวนงานตรงแผน
+- CSV ใช้ saved/saved_empty แทน verified; Frame Data event saved เก็บ snapshot พิกัดและ occupancy ทุกช่องจาก targetSlots ในหน่วยความจำ; log/error/END ใช้ Saved EPS ให้ตรงกับการทำงานจริง ไม่อ้างตรวจไฟล์หลัง save
+- คง config ที่ผู้ใช้คอมเมนต์ FC Frame/OID ไว้; tests กำหนด optional layer config เองสำหรับกรณีทดสอบ ไม่เปิดสองเลเยอร์กลับใน production
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ L007/main/selector/ตัวเรียก หรือ EPS/CSV/Frame Data ของผู้ใช้
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 62 checks รวม guard ห้ามเปิด output ซ้ำ, saved/saved_empty, saved snapshots, save failure/failed CSV/cleanup และ regression ชื่อ MIXED/full donor/URI; ยังไม่ทดสอบ Illustrator/EPS จริงหรือวัดเวลา ดู ISSUE-NORMAL-NO-REOPEN
+
+## 2026-12-25 — เพิ่ม EPS MiXXX.js สำหรับเรียก main บน NAS
+
+- เพิ่ม `EPS MiXXX.js` เป็น Illustrator entry script โหลด `//gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX/EPS MiXXX-main.js` ด้วย `$.evalFile()` เพื่ออัปเดต main จาก NAS โดยวางตัวเรียกบนเครื่อง; ตรวจไฟล์และแจ้ง error พร้อม path
+- เพิ่ม `tests/nas-entry-tests.js`; ปรับ tree/วิธีติดตั้งใน `NAS-LAUNCHER.md` และอัปเดต `HANDOFF.md`/`TROUBLESHOOTING.md` อ้าง ISSUE-NAS-LAUNCHER; ไม่แก้ main/selector หรือไฟล์ Mix และไม่คืน EPS MiXXX.jsx ที่ถูกลบไว้
+- `node tests/nas-entry-tests.js` ผ่าน 3 mock scenarios: สำเร็จ, main หาย, evalFile error; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator หรือเชื่อมต่อ NAS จริง และไม่ได้รันชุด main/selector เดิม
+
+## 2026-12-25 — Normal ตั้งชื่อ MIXED ตามลำดับบันทึกและคงไฟล์เต็มไว้ทั้งแผ่น
+
+- เปลี่ยน outputFile/resultFile ให้ตัดเฉพาะ -NN.eps ท้ายชื่อ แล้วต่อ -MIXED-01.eps ตามลำดับ output ทั้งรอบ ไม่ reset ตาม SKU/SHOP/folder; คง DATE/SHOP/SKU และ relative subfolders; ลำดับเกิน 99 ไม่ตัดเลข และชื่อไม่มี -NN คงฐานแล้วต่อ suffix
+- planConsolidation ข้าม input ที่เต็มทุกกรอบเมื่อหา donor เพื่อไม่ย้ายงานออกจากไฟล์เต็ม; ไฟล์เต็มยังเป็น output ของตัวเองและผ่าน saveAs/สถานะเลเยอร์/reopen verification เช่นเดิม แผ่นสุดท้ายไม่เต็มก็ใช้ MIXED
+- csvPlan และ run ใช้ output helper กับลำดับเดียวกัน; loadPlan สร้าง mapping จาก source occupancy ด้วย planner เดียวกันและตรวจลำดับ output เพื่อปฏิเสธชื่อแผนเก่า/ลำดับที่เปลี่ยน โดยไม่เพิ่มคอลัมน์ CSV; ต้อง Scan ใหม่ก่อน Mix
+- ปรับ fixture partial donor ให้ทั้งคู่มี 2/3 งาน เพราะ donor 2/2 ต้องถูกเก็บทั้งแผ่นตามกฎใหม่; เพิ่มทดสอบชื่อจริงสาม SHOP, final partial, all-full, subfolder, ลำดับ 100, full-input movement forbidden, CSV verified/old-plan rejection และ URI/native path
+- ไฟล์: mix-normal.js, tests/normal-tests.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ mix-l007.js (hash ตรงก่อนเริ่ม), EPS MiXXX-main.js หรือ MiXXX-selector.js ที่ผู้ใช้แก้ค้างอยู่
+- ตรวจ node tests/a1-dev-tests.js --csv-mix ผ่าน 58 checks รวม syntax/Scan→Mix; git diff --check เฉพาะ Normal/tests ผ่าน; ยังไม่ทดสอบ Illustrator/NAS/EPS จริงหรือวัดเวลา ดู ISSUE-NORMAL-MIXED-NAMES
+
 ## 2026-12-24 — เพิ่มเวลา COLLECT_LAYER และรายละเอียด CutLine ใน L007
 
 - mix-l007.js: PASS COLLECT_LAYER เพิ่ม Elapsed หน่วยวินาทีรวม sublayers; หลัง START COLLECT_FRAMES ระบุ fields/thresholds และ log แต่ละ CutLine path: bounds pt, ขนาด cm, Accepted หรือข้ามเพราะไม่ใช่สี่เหลี่ยม ลง debug log

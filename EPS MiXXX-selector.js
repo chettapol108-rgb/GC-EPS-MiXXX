@@ -1,5 +1,7 @@
 // $.evalFile returns this function to the main script; no shared global state.
 (function () {
+    // Window width/height in pixels; font size in points.
+    var uiConfig = { width: 400, height: 200, fontSize: 20 };
     return function (moduleFolder, scriptName, label) {
         if (!moduleFolder.exists) throw new Error("Module folder not found: " + moduleFolder.fsName);
         var entries = moduleFolder.getFiles();
@@ -23,7 +25,12 @@
         });
         if (!versions.length) throw new Error("No vX.Y.Z folder containing " + scriptName + " in " + moduleFolder.fsName);
 
-        var dialog = new Window("dialog", label + " - Version");
+        var dialog = new Window("dialog", label + " - Scripts", undefined, { resizeable: false });
+        dialog.alignChildren = ["center", "top"];
+        var back = dialog.add("button", undefined, "\u2190 back");
+        back.alignment = "left";
+        var goBack = false;
+        back.onClick = function () { goBack = true; dialog.close(0); };
         dialog.add("statictext", undefined, "Choose version");
         var names = [];
         for (i = 0; i < versions.length; i++) names.push(versions[i].name);
@@ -32,7 +39,23 @@
         var buttons = dialog.add("group");
         buttons.add("button", undefined, "Open", { name: "ok" });
         buttons.add("button", undefined, "Cancel", { name: "cancel" });
-        if (dialog.show() !== 1 || !list.selection) return;
+        buttons.alignment = "right";
+        
+        function applyFont(control) {
+            if (control.graphics) {
+                var font = control.graphics.font;
+                control.graphics.font = ScriptUI.newFont(font.family, font.style, uiConfig.fontSize);
+            }
+            for (var i = 0; control.children && i < control.children.length; i++) applyFont(control.children[i]);
+        }
+        applyFont(dialog);
+        dialog.layout.layout(true);
+        dialog.minimumSize = [dialog.size.width, dialog.size.height];
+        dialog.size = [Math.max(uiConfig.width, dialog.size.width), Math.max(uiConfig.height, dialog.size.height)];
+        dialog.layout.resize();
+        var result = dialog.show();
+        if (goBack) return "back";
+        if (result !== 1 || !list.selection) return;
 
         var selectedFile = versions[list.selection.index].file;
         if (!selectedFile.exists) throw new Error("Script no longer available: " + selectedFile.fsName);

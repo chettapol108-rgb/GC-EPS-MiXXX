@@ -1,7 +1,7 @@
 #target illustrator
 // ตั้งค่าการทำงานและเวอร์ชันสคริปต์ก่อนนำไปติดตั้งในเครื่องอื่น
 var GC_CONFIG = {
-    projectName: "EPS MiXXX | L007",
+    projectName: "EPS MiXXX  |  L007  ",
     version: "0.1.0",
     cutLayer: "CutLine",
     minimumHeightCm: 0.6,
@@ -428,28 +428,6 @@ var GC_CONFIG = {
         }
         return roots;
     }
-    // String escaping helper retained for compatibility.
-    function quote(s) {
-        return '"'+String(s).replace(/["\\\x00-\x1f]/g,function(c){
-            return "\\u"+("0000"+c.charCodeAt(0).toString(16)).slice(-4);
-        })+'"';
-    }
-    function recordFrames(file,event,result,slots,occupied,slotIndex) {
-        var line='{"event":'+quote(event)+',"output":'+quote(result.fsName)+
-            ',"occupied":'+occupied+',"empty":'+(slots.length-occupied)+',"capacity":'+slots.length;
-        if (event==="layout" || event==="verified") {
-            var frames=[];
-            for (var i=0;i<slots.length;i++)
-                frames.push('{"slot":'+(i+1)+',"boundsPt":['+slots[i].b.join(",")+'],"used":'+slots[i].used+'}');
-            line+=',"frames":['+frames.join(",")+']';
-        } else if (event==="filled") {
-            line+=',"slot":'+(slotIndex+1)+',"used":true';
-        }
-        var previous=currentStep;
-        currentStep="WRITE_FRAME_DATA | "+result.fsName;
-        writeLines(file,[line+'}']);
-        currentStep=previous;
-    }
     function record(report,id,phase,eps,slots) {
         var lines=[];
         for (var i=0;i<slots.length;i++) if (slots[i].used) {
@@ -742,17 +720,14 @@ var GC_CONFIG = {
         }
         if(existed && !backup.remove()) fail("Cannot remove CSV backup: "+backup.fsName);
     }
-    // History is a write-ahead snapshot; detail is authoritative after an interrupted write.
     function csvCommit(store,rows) {
-        var current=csvRead(store.detail), history=csvRead(store.history);
-        if(current.length && !store.history.exists) fail("Missing MiXXX_L007_history.csv; restore history before continuing");
+        var current=csvRead(store.detail);
         if(store.expected!==undefined && csvText(current)!==store.expected) fail("CSV changed; Scan again before Mix");
         var now=timestamp(new Date()).substring(1,20);
         for(var i=0;i<rows.length;i++) {
             var same=current[i] && current[i].slice(0).join("\u0001")===rows[i].slice(0).join("\u0001");
             if(!same) rows[i][4]=now;
         }
-        csvReplace(store.history,history.concat(rows));
         csvReplace(store.detail,rows);
         store.expected=csvText(rows);
     }
@@ -890,16 +865,15 @@ var GC_CONFIG = {
             var src=new Folder(source.text), dest=new Folder(output.text);
             if (!source.text || !output.text || !src.exists || !dest.exists) fail("Select two existing folders.");
             if (src.fsName.toLowerCase()===dest.fsName.toLowerCase()) fail("Select a separate destination.");
-            var store={detail:new File(dest.fullName+"/MiXXX_L007_detail.csv"),history:new File(dest.fullName+"/MiXXX_L007_history.csv")};
+            var store={detail:new File(dest.fullName+"/MiXXX_L007_detail.csv")};
             var stored=csvRead(store.detail);
             if(mode===1 && !stored.length) fail("Scan first to create MiXXX_L007_detail.csv");
-            if(stored.length && !store.history.exists) fail("Missing MiXXX_L007_history.csv; restore history before continuing");
-            csvRead(store.history);
             store.expected=csvText(stored);
             var id=String(start);
             var logs=childFolder(dest,"logs");
-            debug=new File(logs.fullName+"/MiXXX"+id+"-debug.txt");
-            report=new File(logs.fullName+"/MiXXX"+id+"-Master log.txt");
+            var logPrefix=logs.fullName+"/"+(mode===3?"Scan":"Mix")+"-"+id;
+            debug=new File(logPrefix+"-debug.txt");
+            report=new File(logPrefix+"-master.txt");
             var header=cfg.projectName+" | Version="+cfg.version+" | Run="+id+"\nMode: "+(mode===3?"Scan":"Create EPS")+" | Mix: "+selectionKey()+"\nSource: "+src.fsName+"\nDestination: "+dest.fsName;
             log(debug,header); log(report,header);
             activeDebug=debug; activeReport=report;
@@ -972,7 +946,6 @@ var GC_CONFIG = {
             // เติมช่องว่าง บันทึก EPS สำเนา แล้วเปิดกลับมาตรวจจำนวนช่องและชิ้นงาน
             if (mode===1 && keep) {
                 var runFolder=childFolder(dest,"EPS-MiXXX-"+planId);
-                var frameFile=new File(runFolder.fullName+"/Frame Data.jsonl");
                 for (i=0;i<keep;i++) {
                     result=null;
                     var outputPlan=plan[i], target=sheets[outputPlan.source], destDoc=read(target.file);
@@ -1003,7 +976,6 @@ var GC_CONFIG = {
                     unlockLayers(destDoc,locked);
                     var filled=outputPlan.retained.length, activeDonor=null, inputSlots=null, donorUsed=0;
                     mixed+=filled;
-                    recordFrames(frameFile,"layout",result,targetSlots,filled);
                     showStatus("Mix",result,filled,targetSlots.length);
                     for (j=0;j<outputPlan.moves.length;j++) {
                         var move=outputPlan.moves[j], origin=sheets[move.source], index=move.from, slot=filled;
@@ -1034,7 +1006,6 @@ var GC_CONFIG = {
                         filled++;
                         mixed++;
                         donorUsed--;
-                        recordFrames(frameFile,"filled",result,targetSlots,filled,slot);
                         if(j+1===outputPlan.moves.length || outputPlan.moves[j+1].source!==move.source)
                             csvStatus(store,result,batchStart,"filled",slot);
                         showStatus("Donor",origin.file,donorUsed,inputSlots.length);
@@ -1072,7 +1043,6 @@ var GC_CONFIG = {
                     }
                     trace("PASS","VERIFY_OUTPUT",result.fsName+" | Pieces="+count,true);
                     closeLast(); saved++;
-                    recordFrames(frameFile,"verified",result,verified,count);
                     csvStatus(store,result,null,"verified");
                     log(report,"Verified EPS: "+result.fsName+"\n");
                 }

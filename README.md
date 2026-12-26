@@ -1,5 +1,91 @@
 # GC-Order-Adjustment
 
+## Normal: full copies first, busiest targets and lightest sources (2026-12-26)
+
+The planner puts all full-input copies first, in their original source order. It then ranks partial inputs by occupied count, largest first. Targets come from the front and sending files from the back; ties use the existing source index, so equally occupied targets use the earlier path and sending files use the later path first. Only an index list is sorted: source sheets, CSV identities and original frame numbers stay unchanged. Sending files still give up their highest remaining occupied frame, and retained jobs never compact.
+
+Scan and Mix use this same planner. Existing CSV format, full copy/save routines, MIXED numbering and Auto Mix are unchanged; run Scan again to replace an old ordering plan. Equal-capacity sheets reach the minimum output count; unequal capacities still prioritize occupied count and do not guarantee that minimum. Checks: 114 Normal mock checks, including 64 equal-capacity count combinations and a full Scan→Mix ordering test; real Illustrator/NAS performance is untested.
+
+## Normal: full copies first, busiest targets and lightest sources (2026-12-26)
+
+The planner puts all full-input copies first, in their original source order. It then ranks partial inputs by occupied count, largest first. Targets come from the front and sending files from the back; ties use the existing source index, so equally occupied targets use the earlier path and sending files use the later path first. Only an index list is sorted: source sheets, CSV identities and original frame numbers stay unchanged. Sending files still give up their highest remaining occupied frame, and retained jobs never compact.
+
+Scan and Mix use this same planner. Existing CSV format, full copy/save routines, MIXED numbering and Auto Mix are unchanged; run Scan again to replace an old ordering plan. Equal-capacity sheets reach the minimum output count; unequal capacities still prioritize occupied count and do not guarantee that minimum. Checks: 114 Normal mock checks, including 64 equal-capacity count combinations and a full Scan→Mix ordering test; real Illustrator/NAS performance is untested.
+
+## Normal: take donor frames from the end, keep retained positions (2026-12-26)
+
+Donor files keep their existing source-path order. Within each donor, Mix takes the highest occupied frame number first, skipping empty frames. Each target fills its actual empty frames from first to last. Existing jobs remain in their original frames; Normal no longer compacts retained jobs to the left, so a final partial output may have leading or internal empty frames.
+
+Scan CSV mappings and Mix both use those physical frame numbers. CSV `filled` updates split at gaps so they affect only incoming frames. Old forward-donor or compacted mappings are rejected: run Scan again before Mix. Full-input direct copying, MIXED filenames, Auto Mix, pre-save clearing checks and no output reopening remain unchanged. `node tests/a1-dev-tests.js --csv-mix` passes 104 mock checks; real Illustrator/EPS validation is pending.
+
+## Normal: take donor frames from the end, keep retained positions (2026-12-26)
+
+Donor files keep their existing source-path order. Within each donor, Mix takes the highest occupied frame number first, skipping empty frames. Each target fills its actual empty frames from first to last. Existing jobs remain in their original frames; Normal no longer compacts retained jobs to the left, so a final partial output may have leading or internal empty frames.
+
+Scan CSV mappings and Mix both use those physical frame numbers. CSV `filled` updates split at gaps so they affect only incoming frames. Old forward-donor or compacted mappings are rejected: run Scan again before Mix. Full-input direct copying, MIXED filenames, Auto Mix, pre-save clearing checks and no output reopening remain unchanged. `node tests/a1-dev-tests.js --csv-mix` passes 104 mock checks; real Illustrator/EPS validation is pending.
+
+## Normal: optional Scan then Mix (2026-12-26)
+
+The Normal dialog has an unchecked `Mix ต่อทันทีเมื่อ Scan สำเร็จ` checkbox below Destination. Check it and click Scan to run Mix immediately after Scan succeeds and cleanup finishes. The Scan summary alert is skipped; only the final Mix result or error is shown. An unsuccessful Scan does not start Mix. While running, the checkbox and action buttons are disabled, including between the two phases. Manual Start [ Mix ] still runs once. Each phase retains its separate Scan/Mix logs, and full inputs still use the direct-copy path during Mix. The choice lasts only while this dialog remains open.
+
+`node tests/a1-dev-tests.js --csv-mix` passes 90 mock checks; the real Illustrator ScriptUI layout remains untested.
+
+## Normal: optional Scan then Mix (2026-12-26)
+
+The Normal dialog has an unchecked `Mix ต่อทันทีเมื่อ Scan สำเร็จ` checkbox below Destination. Check it and click Scan to run Mix immediately after Scan succeeds and cleanup finishes. The Scan summary alert is skipped; only the final Mix result or error is shown. An unsuccessful Scan does not start Mix. While running, the checkbox and action buttons are disabled, including between the two phases. Manual Start [ Mix ] still runs once. Each phase retains its separate Scan/Mix logs, and full inputs still use the direct-copy path during Mix. The choice lasts only while this dialog remains open.
+
+`node tests/a1-dev-tests.js --csv-mix` passes 90 mock checks; the real Illustrator ScriptUI layout remains untested.
+
+## Normal: copy full inputs without opening them in Mix (2026-12-26)
+
+Scan still opens every EPS to determine occupancy. Both Scan and Mix log `Action=COPY_FULL` for inputs with every frame occupied, and `Action=MIX` for the rest. During Mix, a full input is copied directly to its numbered `-MIXED-XX.eps` output without opening it in Illustrator or applying `afterMove`. The copy preserves the original file's bytes and layer states; partial inputs still use the normal open/transfer/save workflow.
+
+Before copying, Mix checks that the source exists and its size/modification time match the Scan's `source_signature`. Missing/changed sources require a fresh Scan. Existing outputs are rejected; copy failures or unequal file sizes stop with `failed`, while successful copies count as saved and end with CSV status `saved`. Both logs contain `SKIP | OPEN_EPS` and `START/PASS | COPY_EPS`. CSV schema and numbering are unchanged. A failed copy may leave an incomplete output that must be inspected before retrying. Size/time checks do not detect replacements preserving both values.
+
+Checks: `node tests/a1-dev-tests.js --csv-mix` passes 79 mock checks; `node tests/csv-detail-tests.js` passes for both modules. Real Illustrator/NAS performance remains untested. Earlier review findings about cleanup and logging failures are outside this change.
+
+## Normal: copy full inputs without opening them in Mix (2026-12-26)
+
+Scan still opens every EPS to determine occupancy. Both Scan and Mix log `Action=COPY_FULL` for inputs with every frame occupied, and `Action=MIX` for the rest. During Mix, a full input is copied directly to its numbered `-MIXED-XX.eps` output without opening it in Illustrator or applying `afterMove`. The copy preserves the original file's bytes and layer states; partial inputs still use the normal open/transfer/save workflow.
+
+Before copying, Mix checks that the source exists and its size/modification time match the Scan's `source_signature`. Missing/changed sources require a fresh Scan. Existing outputs are rejected; copy failures or unequal file sizes stop with `failed`, while successful copies count as saved and end with CSV status `saved`. Both logs contain `SKIP | OPEN_EPS` and `START/PASS | COPY_EPS`. CSV schema and numbering are unchanged. A failed copy may leave an incomplete output that must be inspected before retrying. Size/time checks do not detect replacements preserving both values.
+
+Checks: `node tests/a1-dev-tests.js --csv-mix` passes 79 mock checks; `node tests/csv-detail-tests.js` passes for both modules. Real Illustrator/NAS performance remains untested. Earlier review findings about cleanup and logging failures are outside this change.
+
+## Log filenames (2026-12-26)
+
+Both `mix-normal.js` and `mix-l007.js` write `Destination/logs/<Scan or Mix>-<run id>-debug.txt` and `<Scan or Mix>-<run id>-master.txt`. For example: `Scan-1798190373420-debug.txt` and `Mix-1798190373420-master.txt`. Each run uses its own run ID. Existing logs are left untouched; older filename descriptions below are historical.
+
+## Log filenames (2026-12-26)
+
+Both `mix-normal.js` and `mix-l007.js` write `Destination/logs/<Scan or Mix>-<run id>-debug.txt` and `<Scan or Mix>-<run id>-master.txt`. For example: `Scan-1798190373420-debug.txt` and `Mix-1798190373420-master.txt`. Each run uses its own run ID. Existing logs are left untouched; older filename descriptions below are historical.
+
+## No JSONL output (2026-12-26)
+
+`mix-normal.js` and `mix-l007.js` no longer create or write `Frame Data.jsonl`. Existing JSONL files are left untouched. EPS output, detail CSV, debug logs and Master logs remain enabled. Frame Data descriptions below document earlier behavior.
+
+## No JSONL output (2026-12-26)
+
+`mix-normal.js` and `mix-l007.js` no longer create or write `Frame Data.jsonl`. Existing JSONL files are left untouched. EPS output, detail CSV, debug logs and Master logs remain enabled. Frame Data descriptions below document earlier behavior.
+
+## Detail CSV only (2026-12-26)
+
+`mix-normal.js` uses only `MiXXX_detail.csv`; `mix-l007.js` uses only `MiXXX_L007_detail.csv`. Scan and Mix no longer create, read, update or require their `_history.csv` files. Existing history files are left untouched. Detail validation, external-edit detection and temporary/backup replacement guards remain enabled. Older history descriptions below apply to historical DEV versions.
+
+Run `node tests/csv-detail-tests.js` for both modules and `node tests/a1-dev-tests.js --csv-mix` for the Normal workflow (63 checks). Illustrator/NAS validation remains pending.
+
+## Detail CSV only (2026-12-26)
+
+`mix-normal.js` uses only `MiXXX_detail.csv`; `mix-l007.js` uses only `MiXXX_L007_detail.csv`. Scan and Mix no longer create, read, update or require their `_history.csv` files. Existing history files are left untouched. Detail validation, external-edit detection and temporary/backup replacement guards remain enabled. Older history descriptions below apply to historical DEV versions.
+
+Run `node tests/csv-detail-tests.js` for both modules and `node tests/a1-dev-tests.js --csv-mix` for the Normal workflow (63 checks). Illustrator/NAS validation remains pending.
+
+## Normal — save without reopening outputs (2026-12-25)
+
+`mix-normal.js` saves each output EPS and closes it without reopening or verifying the saved file, including full inputs and the final partial sheet. Pre-save checks and configured layer states remain enabled; source files are closed without saving changes. CSV output statuses finish as `saved` / `saved_empty`. `Frame Data.jsonl` records a `saved` snapshot with every frame's bounds and occupancy from memory, not from rereading the EPS. Logs and error counters report `Saved EPS`, not `Verified EPS`. Historical DEV sections below describe earlier behavior.
+
+Run `node tests/a1-dev-tests.js --csv-mix`: 62 mock checks pass. Saved-file integrity and Illustrator performance have not been tested; a successful save is not a post-save verification. Output naming remains `DATE-SHOP-SKU-MIXED-01.eps`, numbered across the run.
+
 ## DEV 0.1.11 — clear consumed jobs before compaction (2026-12-21)
 
 Previously, a partially consumed donor reopened as the next output could retain its first job if the group contained hidden/locked descendants: ordinary blank clearing preserved that group, then compaction moved another job onto it. Consumed jobs now use the same whole-job removal as donor cuts, including descendants already copied to an earlier output. Ordinary empty slots retain the existing protected-object rules. Before compaction, `VERIFY_CLEARED_SLOTS` rereads the target's A1 occupancy and checks it against the retained plan; any leftover occupied slot stops the run before shifting or saving. Run Scan again, then Mix; existing failed EPS files are not repaired. Node mock: 111 checks passed, including a protected consumed group and a failed-removal guard. Illustrator confirmation remains pending; main JSX is unchanged.

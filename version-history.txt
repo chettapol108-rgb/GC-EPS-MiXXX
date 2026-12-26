@@ -1,77 +1,16 @@
-GC-Oder/EPS Adjustment History
+GC-EPS MiXXX
 บันทึกเวอร์ชันของ GC-AutoCapture
 
-v0.1.11 DEV — 2026-12-21
+Dec 26, 2026
 
-+ Remove consumed jobs using the same whole-job removal as donor transfers before compacting retained jobs.
-+ Verify actual target occupancy before compaction; ordinary blank protected groups remain preserved.
-+ Node mock: 111 checks passed, including hidden/locked descendants and failed removal; Illustrator pending.
+v0.2.0 - Normal 
++ Changed: ดึงชิ้นงานจากลำดับท้ายสุด เพื่อลดขั้นตอนการเขยิบชิ้นงานไปข้างหน้า
++ Changed: เรียงเติม EPS ที่มีชิ้นงานใกล้เต็มก่อน > ไปน้อยสุด 
++ Added : เพิ่มตัวเลือก Auto Mix หลัง Scan เสร็จสิ้น
 
-v0.1.10 DEV — 2026-12-21
+.
+==========================================
 
-+ Shared outputFile resolves CSV plans and actual outputs to consistent native paths.
-+ Fixes Output missing from CSV before first transfer when fullName uses ~/ URI.
-+ update_time excludes brackets; Scan again before Mix to replace old plans.
-+ Node mock: 107 checks passed; old path expression reproduces regression; Illustrator pending.
-
-v0.1.9 DEV — 2026-12-21
-
-+ Scan persists current source/output slot plan to MiXXX_detail.csv and cumulative MiXXX_history.csv.
-+ Mix validates inputs, loads persisted mappings, rereads CSVs before updates and records write-ahead history.
-+ Temporary/backup CSV replacement; verified output statuses; source EPS and main JSX unchanged.
-+ Node mock: 102 checks passed; Illustrator and large-batch validation pending.
-
-v0.1.8 A1 DEV — 2026-12-19
-
-+ ScriptUI status shows frame size in cm, Mix run progress and current EPS occupancy.
-+ Mix writes Frame Data.jsonl with per-output bounds and occupancy, an update per transfer and a verified snapshot.
-+ Placement uses live frame data in memory.
-
-
-v0.1.7 A1 DEV — 2026-12-19
-
-+ Cut semantics: duplicate/position the complete job, then remove original objects from the open donor.
-+ No clipboard; REMOVE_SOURCE_OBJECT debug entries; source EPS on disk remains unsaved.
-+ V8 mock: 76 checks passed, including successful source removal and originals preserved on copy failure; Illustrator validation pending.
-
-v0.1.6 A1 DEV — 2026-12-19
-
-+ Fit Artboard in Window after every EPS open; activate opened document, log FIT_ARTBOARD, no view restoration.
-+ V8 mock: 71 checks passed; Illustrator visual validation pending.
-
-v0.1.5 A1 DEV — 2026-12-19
-
-+ Compact retained jobs into slots 1..N before incoming transfers; blanks only at the end of every output.
-+ Move all collected artwork together, preserve destination BG, update slot/OID mapping and log COMPACT_SLOT.
-+ V8 mock: 68 checks passed; Illustrator validation pending.
-
-v0.1.4 A1 DEV — 2026-12-19
-
-+ Sequential source-path order: fill first file from subsequent files one piece at a time.
-+ Track consumed source slots; clear them from later output copies to avoid duplicates.
-+ OUTPUT_PLAN and REMOVE_ALREADY_MOVED logs; reported N012 case now plans 8+2 instead of 7+3.
-+ V8 mock: 61 checks passed including partial donor and multi-output Mix; Illustrator validation pending.
-
-v0.1.3 A1 DEV — 2026-12-19
-
-+ EPS-MiXXX-<run id>; logs/MiXXX<run id>-debug.txt and MiXXX<run id>-Master log.txt.
-+ Timestamp [YYYY-MM-DD HH:mm:ss] in Bangkok time; version and run metadata in both headers.
-+ START/PASS/FAIL and elapsed timing; inner debug stages, error step/file, immediate log close, cleanup before alert.
-+ OID details moved to Master log; no separate JSONL. V8 mock 40 checks passed; Illustrator validation pending.
-
-v0.1.2 A1 DEV — 2026-12-19
-
-+ Name/N/matching A1 content determines occupancy; whitespace/missing A1 means empty.
-+ Preserve destination L007/L002 backgrounds during Mix; reveal L002 only in final empty slots.
-+ Support -BG/-B layer names, validate per-slot groups and stacking; separate BG and ordinary batches.
-+ V8 mock: 20 checks passed. Illustrator real-file validation pending; original OrderAdjustment.jsx unchanged.
-
-v0.1.2 A1 DEV — 2026-12-19
-
-+ Name/N/matching A1 content determines occupancy; whitespace/missing A1 means empty.
-+ Preserve destination L007/L002 backgrounds during Mix; reveal L002 only in final empty slots.
-+ Support -BG/-B layer names, validate per-slot groups and stacking; separate BG and ordinary batches.
-+ V8 mock: 20 checks passed. Illustrator real-file validation pending; original OrderAdjustment.jsx unchanged.
 
 v0.1.1
 

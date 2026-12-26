@@ -1,19 +1,57 @@
 ﻿# Handoff
 
-อัปเดตล่าสุด: 2026-12-24
+อัปเดตล่าสุด: 2026-12-26
+
+## เปลี่ยนชื่อ selector ล่าสุด
+
+- เปลี่ยน `MiXXX-selector.js` เป็น `EPS MiXXX-selector.js`; main โหลดชื่อใหม่ที่บรรทัด selectorFile โดยคงเนื้อหา selector ทุกไบต์ (SHA-256 ตรงก่อนเปลี่ยน) และไม่แตะโมดูล Mix/ตัวเรียกบนเครื่อง
+- ปรับ tests/launcher-tests.js ให้ใช้ชื่อใหม่และ mock ตรงกับ UI ปัจจุบัน; node tests/launcher-tests.js ผ่าน 11 checks และ node tests/nas-entry-tests.js ผ่าน 3 scenarios ดู ISSUE-NAS-LAUNCHER
+- ค้นชื่อเก่าแล้วเหลือเฉพาะประวัติ/คำแนะนำย้ายชื่อ; scoped diff --check พบ trailing whitespace เดิมใน main บรรทัด 29 คงไว้
+- ยังไม่ทดสอบ Illustrator/NAS จริงหรือเผยแพร่; ขั้นถัดไปวาง selector ชื่อใหม่บน NAS ก่อนอัปเดต main เก็บ selector ชื่อเก่าจนเลิกใช้ main เก่าทุกชุด ดู NAS-LAUNCHER.md; รักษางานค้างเดิมทั้งหมด
+
+## ชื่อ log ล่าสุด
+
+- mix-normal.js/mix-l007.js ใน run ใช้ logPrefix เดียวกันสำหรับ debug/report: logs/[Scan หรือ Mix]-[run id]-debug.txt และ -master.txt; ย้าย Mode มาหน้าสุดและตัด MiXXX ออกโดยแก้ production เพียงโมดูลละ 1 บรรทัด; mode 3=Scan, mode 1=Mix ใช้ run id รอบปัจจุบัน คงไฟล์เก่าและเนื้อหา log เดิม ดู ISSUE-LOG-FILENAMES
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูลรวมตรวจชื่อเต็มทั้ง Scan/Mix และ syntax; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks; ยังไม่ทดสอบ Illustrator/NAS จริง ขั้นถัดไปตรวจชื่อ log จาก Scan→Mix จริง ไม่เผยแพร่ NAS/ไม่แก้งานค้างอื่น
+
+## JSONL ล่าสุด
+
+- ทั้ง mix-normal.js และ mix-l007.js เลิกสร้าง/เขียน Frame Data.jsonl; ลบ recordFrames, quote ที่ใช้เฉพาะ JSON และ frameFile/จุดเรียกใน run ไม่แตะไฟล์ JSONL เก่า; รายละเอียด Frame Data ด้านล่างเป็นพฤติกรรมก่อนการเปลี่ยนนี้ ดู ISSUE-NO-JSONL
+- EPS/detail CSV/debug/Master log และการตรวจ output เดิมของแต่ละโหมดคงเดิม; ไม่มี frame snapshots JSONL ใหม่
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks รวม Scan→Mix ไม่สร้าง JSONL; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูลพร้อม syntax/guard ว่าไม่มี JSONL writer; ยังไม่ทดสอบ Illustrator/NAS และ workflow L007 เต็มรอบนี้
+- ขั้นถัดไปตรวจ Scan→Mix ด้วย Illustrator/EPS จริงทั้งสองโหมดและยืนยันว่าไม่มี JSONL ใหม่; ไม่เผยแพร่ขึ้น NAS และรักษางานค้างอื่นทั้งหมด
+
+## CSV ล่าสุด
+
+- ทั้งสองโมดูลเลิกใช้ history CSV แล้ว: Normal ใช้ MiXXX_detail.csv, L007 ใช้ MiXXX_L007_detail.csv; csvCommit/run ไม่สร้าง/อ่าน/เขียนหรือบังคับ history และไม่แตะ history เก่า ข้อความ CSV คู่ด้านล่างเป็นข้อมูลก่อนการเปลี่ยนนี้
+- schema/timestamps/detail validation/external-edit guard/temp-backup guards คงเดิม; ไม่มี snapshot history ใหม่แล้ว ดู ISSUE-CSV-NO-HISTORY
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks รวม Scan→Mix ไม่มี history; ขั้นถัดไปตรวจ Scan→Mix ใน Illustrator/NAS จริง โดยเฉพาะ L007 ซึ่งรอบนี้ตรวจเฉพาะ CSV helpers และ syntax
+- รักษางานค้าง main/selector/Normal/tests/ตัวเรียกและการลบ EPS MiXXX.jsx เดิม ไม่เผยแพร่ขึ้น NAS
+
+## ตัวเรียก NAS ล่าสุด
+
+- เพิ่ม `EPS MiXXX.js` วางใน Illustrator Scripts บนเครื่อง เพื่อ evalFile `EPS MiXXX-main.js` จาก UNC `//gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX`; main/selector/modules อยู่ NAS ดู `NAS-LAUNCHER.md`
+- `node tests/nas-entry-tests.js` ผ่าน 3 mock scenarios (สำเร็จ/ไฟล์หาย/evalFile error); scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/NAS จริงและไม่รันชุด main/selector เดิม; ขั้นถัดไปวางไฟล์และเปิดตัวเรียกใน Illustrator ดู ISSUE-NAS-LAUNCHER
+- รักษางานค้าง main/selector/Normal/tests และการลบ EPS MiXXX.jsx เดิม ไม่ได้เผยแพร่ไฟล์ขึ้น NAS
 
 - L007 ล่าสุด: PASS COLLECT_LAYER มี Elapsed รวม sublayers; หลัง START COLLECT_FRAMES/CutLine เพิ่ม fields/thresholds และรายละเอียดแต่ละ path ใน debug log; Node syntax + mock 6 assertions ผ่าน ยังไม่ทดสอบ Illustrator/I/O ดู ISSUE-L007-COLLECT-LOG; รักษางาน Normal/tests ที่แก้ค้างไว้
 
 ## Normal ล่าสุด
 
-- `mix-normal.js` ใช้ `GC_CONFIG.transferLayers` เลือก Name/Artwork exact, FC Frame prefix และ OID exact (opacity 0%); ชื่อที่ไม่มีข้ามได้ ไม่บังคับ Name; กฎ/afterMove แบบ L007 แต่ไม่แก้ L007
-- จุดเข้า `prepareLayers → inspect/identify → walk`, `layerFor`, `finishLayers`: เปิด/ปลดล็อก selected layers/ancestors และ objects โดยตรง; collect/clear ไม่ตรวจ hidden/locked ซ้ำ; หลังย้ายใช้ afterMove และตรวจสถานะก่อน inspect ผลที่เปิดกลับ
-- A1 มี content → Group แม่ใกล้สุดชื่อขึ้นต้น N → จุดกลางค้นเฉพาะกรอบที่ยังไม่ถูกจับคู่แล้วนำออก; A1 นอกกรอบ/ไม่มีกรอบเหลือข้ามทั้งกลุ่มพร้อม log `Skipped unmatched A1` จึงไม่แยก duplicate ออกจาก outside; artwork ทั่วไปยังตรวจคาบช่อง
-- ถอด MAP/FINALIZE_BACKGROUNDS และเงื่อนไขพื้นหลังทั้งหมด; BG ภายใต้ selected layer เป็น artwork ปกติ ส่วนที่ไม่เลือกคงอยู่ใน target
-- CSV เพิ่ม `layer_config` ตรวจตอน loadPlan: ใช้ Destination ใหม่ หรือเก็บ detail/history คู่เดิมออกก่อน Scan ใหม่; Scan ทับ CSV schema เก่าไม่ได้; เปลี่ยน config ต้อง Scan ใหม่
-- `node tests/a1-dev-tests.js --csv-mix` ผ่าน 39 checks ชุดใหม่ `tests/normal-tests.js` รวม Node VM syntax, Scan→Mix, partial donor/compact, state/opacity, config/schema mismatch, failed removal/open และ cleanup; ชุด BG เก่าไม่ใช่เกณฑ์ Normal แล้ว ดู ISSUE-NORMAL-LAYER-CONFIG ใน TROUBLESHOOTING.md
-- ยังไม่ทดสอบ Illustrator/EPS จริงหรือวัดเวลา; version 0.1.12 และ toleranceCm 1 คงเดิม; ขั้นถัดไปทดสอบ EPS จริงด้วย CSV ใหม่ ตรวจเลเยอร์ที่เลือกและ A1 ที่ถูกข้าม
-- diff --check เฉพาะ Normal/test runner/HANDOFF/CHANGELOG ผ่าน; ทั้ง working tree ยังมี whitespace เดิมใน mix-l007.js และท้าย TROUBLESHOOTING.md ไม่แก้นอกส่วนงาน; hash L007 ตรงก่อนเริ่ม
+- planner ล่าสุด: full inputs อยู่ต้นแผนเพื่อ copy ก่อนตาม source เดิม; partial เรียง index ตามจำนวนงานมาก→น้อย ใช้หัวเป็นปลายทาง/ท้ายเป็นผู้ส่ง (tie target path ก่อน/ผู้ส่ง path หลัง); ไม่สลับ sheets/used และไม่เปลี่ยน CSV schema/runtime copy/save ดู ISSUE-NORMAL-RANKED-PLAN
+- Scan ใหม่ก่อน Mix เพราะ loadPlan เทียบกับลำดับแผนใหม่; จำนวน output น้อยสุดรับรองเมื่อ capacity เท่ากันเท่านั้น หาก capacity ต่างกันใช้ occupancy priority ตามที่ตกลง ไม่เพิ่มการแบ่งกลุ่ม
+- ผู้ส่งยังดึงกรอบที่มีงานเลขมากสุดย้อนลงมา แต่ลำดับไฟล์เลือกจากจำนวนงานน้อยก่อนตาม planner ใหม่; retained อยู่เลขกรอบจริงและ run ใช้ move.to ไม่มี compact แม้ final partial มีช่องว่างต้น/กลาง
+- csvPlan/loadPlan รองรับช่องไม่ติดกันและเทียบ physical retained/moves ตรง planner; CSV filled batch แยกที่ gap ไม่ครอบ retained; แผนดึงจากต้น/compact เก่าถูกปฏิเสธ ต้อง Scan ใหม่ก่อน Mix ดู ISSUE-NORMAL-TAIL-NO-COMPACT; consumed removal/VERIFY_CLEARED_SLOTS คงอยู่
+- UI ล่าสุด: checkbox ใต้ Destination `Mix ต่อทันทีเมื่อ Scan สำเร็จ` เริ่มไม่ติ๊ก; run(3) สำเร็จและ cleanup ผ่านจึง run(1) ต่อครั้งเดียวโดยไม่แสดง Scan alert; error หยุดตามเดิม ปุ่ม/checkbox ปิดตลอดสอง phase และแสดงเฉพาะผล Mix สุดท้าย; manual Mix ไม่ chain ดู ISSUE-NORMAL-AUTO-MIX
+- ล่าสุด full input: Scan ยังเปิดตรวจทุกไฟล์; OUTPUT_PLAN ทั้ง Scan/Mix ระบุ Action=COPY_FULL/MIX; Mix ตรวจ source size/mtime จาก CSV แล้ว File.copy เป็นชื่อ MIXED โดยไม่ OPEN/FIT/INSPECT/saveAs หรือใช้ afterMove กับ full input; log SKIP OPEN_EPS/COPY_EPS ทั้ง debug/master ดู ISSUE-NORMAL-FULL-COPY
+- full copy ต้องมี retained ครบ/no moves และ source signature เดิม ปลายทางต้องไม่อยู่ก่อน; copy false/ขนาดไม่ตรงหยุด failed; copy สำเร็จนับ saved และ CSV saved คงไบต์/สถานะเลเยอร์ต้นฉบับ
+- partial input ยังใช้ pre-save checks (VERIFY_CLEARED_SLOTS/จำนวนงานตรงแผน/afterMove) และ finishLayers→saveAs→close แม้รับ donor จนเต็ม; ไม่มี reopen output, JSONL หรือ history แล้ว; CSV saved/saved_empty และ log Saved EPS ดู ISSUE-NORMAL-NO-REOPEN
+- ชื่อ `DATE-SHOP-SKU-MIXED-01.eps` นับทั้งรอบรวม full/แผ่นสุดท้าย คง subfolders; ไฟล์เต็มไม่เป็น donor และไม่ย้ายวัตถุ ดู ISSUE-NORMAL-MIXED-NAMES
+- config ที่พบล่าสุด: Name/Artwork เปิดใช้งาน ส่วน FC Frame/OID ถูกผู้ใช้คอมเมนต์ไว้ คงตามนั้น; helper รองรับ exact/prefix/suffix และ optional opacity เช่นเดิม; ชื่อไม่พบข้ามได้
+- จุดเข้า prepareLayers/inspect/identify/walk เปิด selected objects โดยตรง; A1 มี content ย้อนหา N-prefix Group จับจุดกลางเฉพาะกรอบที่เหลือ; unmatched รวม outside/duplicate ข้ามทั้งกลุ่มพร้อม log; ไม่มี workflow BG ดู ISSUE-NORMAL-LAYER-CONFIG
+- CSV มี layer_config ตรวจตรง config และ mapping ชื่อ/ลำดับตรง planner; schema รอบนี้ไม่เปลี่ยน แผน planned เดิมที่ config/ชื่อเข้ากันใช้ได้ แต่แผน completed ต้อง Scan ใหม่; schema เก่าก่อน layer_config ต้องใช้ Destination ใหม่หรือเก็บ CSV detail/history คู่เดิมก่อน Scan
+- node tests/a1-dev-tests.js --csv-mix ล่าสุดผ่าน 114 checks รวม ranked/full-first/immutable source, 64 equal-capacity combinations, Scan→Mix และ tail-first/no compact/CSV/auto/error regressions; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน
+- ยังไม่ทดสอบ Illustrator/File.copy/NAS จริงหรือจับเวลา; version 0.1.16 และ toleranceCm 1 คงค่าที่พบ; size/mtime ไม่ตรวจการแก้ที่คงสองค่าเดิมและ copy fail อาจเหลือ output ไม่ครบ; ปัญหา cleanup/log review ก่อนหน้ายังไม่แก้; ถัดไปทดสอบจริง ไม่แก้ L007/main/selector/ตัวเรียกที่ค้างอยู่
 
 ## NAS launcher ล่าสุด
 
@@ -50,7 +88,7 @@
 - เปลี่ยนชื่อ `EPS MiXXX-CSV-Mix-DEV.jsx` เป็น `mix-normal.js` version 0.1.12 สำหรับวาง `modules/Normal/v0.1.12/mix-normal.js`; คงเนื้อหารวม toleranceCm: 1 ที่มีอยู่ก่อน rename และปรับ test loader แล้ว
 - ผลล่าสุด: launcher ผ่าน 11 checks; CSV Mix test หยุดที่ cross-slot BG rejected ดู ISSUE-NORMAL-RENAME-TEST ใน TROUBLESHOOTING.md ยังไม่ได้ทดสอบ Illustrator
 - ติดตั้ง main ในโฟลเดอร์ Scripts ของ Illustrator บนเครื่อง; selector และ modules อยู่ NAS ตาม Tree ใน NAS-LAUNCHER.md โค้ดใช้ absolute UNC รองรับแล้ว ไม่ต้องแก้ logic
-- เพิ่ม `EPS MiXXX-main.js` → `MiXXX-selector.js` → `modules/{Normal|L007}/vX.Y.Z/mix-{normal|l007}.js` ด้วย `$.evalFile()`; Tree และวิธีติดตั้งอยู่ [NAS-LAUNCHER.md](NAS-LAUNCHER.md)
+- เพิ่ม `EPS MiXXX-main.js` → `EPS MiXXX-selector.js` → `modules/{Normal|L007}/vX.Y.Z/mix-{normal|l007}.js` ด้วย `$.evalFile()`; Tree และวิธีติดตั้งอยู่ [NAS-LAUNCHER.md](NAS-LAUNCHER.md)
 - ผู้ใช้ยืนยัน root `G:\004 Program\illustrator-Stuff\EPS MiXXX` และจะวาง `.js` บน NAS เอง; โครงสร้างโมดูลตรงกับ selector แล้ว ไม่ต้องแปลงไฟล์ Mix เดิมเพื่อทำตัวโหลด
 - ตั้ง `nasPath` เป็น `//gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX` ตาม UNC ที่ผู้ใช้ยืนยันแล้ว
 - `node tests/launcher-tests.js` ผ่าน 11 mock checks ด้วยค่า path ใน main จริง; ขั้นถัดไปผู้ใช้จัดวางแล้วตรวจ ScriptUI และ evalFile บน Illustrator/NAS จริง ดู ISSUE-NAS-LAUNCHER ใน TROUBLESHOOTING.md

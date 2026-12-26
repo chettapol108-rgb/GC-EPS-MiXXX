@@ -10,11 +10,12 @@
 
 ```text
 เครื่องผู้ใช้: โฟลเดอร์ Scripts ของ Adobe Illustrator
-└── EPS MiXXX-main.js
+└── EPS MiXXX.js
 
 NAS:
 \\gc-artwork\GC-Design\004 Program\illustrator-Stuff\EPS MiXXX\
-├── MiXXX-selector.js
+├── EPS MiXXX-main.js
+├── EPS MiXXX-selector.js
 └── modules\
     ├── L007\
     │   ├── v0.0.1\mix-l007.js
@@ -25,12 +26,16 @@ NAS:
         └── v1.2.0\mix-normal.js
 ```
 
-1. วาง `EPS MiXXX-main.js` ในโฟลเดอร์ Scripts ของ Adobe Illustrator บนเครื่องผู้ใช้ และวาง `MiXXX-selector.js` ที่ root บน NAS ตาม Tree
+1. วาง `EPS MiXXX.js` ในโฟลเดอร์ Scripts ของ Adobe Illustrator บนเครื่องผู้ใช้ และวาง `EPS MiXXX-main.js` กับ `EPS MiXXX-selector.js` ที่ root บน NAS ตาม Tree
 2. `nasPath` ต้น `EPS MiXXX-main.js` ตั้งไว้เป็น `//gc-artwork/GC-Design/004 Program/illustrator-Stuff/EPS MiXXX` แล้ว ไม่ต้อง map ไดรฟ์ G: บนเครื่องอื่น
 3. วางสคริปต์ที่รันเดี่ยวได้ในโฟลเดอร์เวอร์ชัน ใช้ชื่อ `mix-normal.js` / `mix-l007.js` ตามโหมด หากโมดูลมีไฟล์ประกอบ ให้โมดูลอ้างจากตำแหน่งไฟล์ของตัวเอง ไม่พึ่ง working directory
-4. เปิด main ใน Illustrator → Mix-Normal / Mix-L007 → เลือกเวอร์ชัน → Open
+4. เปิด `EPS MiXXX.js` ใน Illustrator → เลือกโหมด → เลือกเวอร์ชัน → Open
+
+`EPS MiXXX.js` ตรวจไฟล์ main บน UNC แล้วเรียกด้วย `$.evalFile()`; หากไฟล์หายหรือโหลดเกิด error จะแจ้งพร้อม path ตรวจ mock ด้วย `node tests/nas-entry-tests.js` ส่วนการเชื่อมต่อ NAS จริงต้องตรวจใน Illustrator
 
 main โหลด selector ด้วย `$.evalFile()` หลังเลือกโหมดเท่านั้น; selector คืน function ให้ main เรียกด้วยโฟลเดอร์โมดูล ชื่อสคริปต์ และชื่อโหมด จากนั้น selector โหลดไฟล์ที่เลือกด้วย `$.evalFile()` หลังปิดหน้าต่างเลือกเวอร์ชัน
+
+เมื่ออัปเดตจากชื่อเดิม `MiXXX-selector.js`: วาง `EPS MiXXX-selector.js` ให้พร้อมบน NAS ก่อนอัปเดต main ที่เรียกชื่อใหม่ เก็บไฟล์ชื่อเก่าไว้จนเลิกใช้ main เก่าทุกชุด เพื่อไม่ให้ระหว่างเปลี่ยนเกิด `Selector not found`; ไม่ต้องเปลี่ยน `EPS MiXXX.js` บนเครื่อง
 
 รายการเวอร์ชันอ่านจากชื่อโฟลเดอร์ชั้นเดียวรูปแบบ `vX.Y.Z` ที่มีสคริปต์ถูกชื่อ ข้าม alias และเรียงตัวเลขใหม่สุดก่อน โดยเลือกตัวแรกไว้แต่ไม่รันจนกด Open; Cancel หรือปิดหน้าต่างจะไม่โหลดโมดูล ไม่มีการจำตัวเลือกข้ามรอบ
 

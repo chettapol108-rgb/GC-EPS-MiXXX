@@ -1,5 +1,114 @@
 # บันทึกปัญหาและวิธีแก้
 
+## ISSUE-NORMAL-RANKED-PLAN — เปลี่ยนจากลำดับไฟล์เป็น full-first/งานมากรับจากงานน้อย
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล`
+- ความต้องการ: copy full inputs ก่อนทั้งหมด แล้วเลือกแผ่นงานมากเป็นปลายทาง รับงานจากแผ่นงานน้อย โดยคงกรอบท้าย→ต้น/no compact และลดผลกระทบส่วนอื่น
+- สาเหตุยืนยัน: planner เดิมวนตาม source path และใช้ไฟล์ถัดไปเป็นผู้ส่ง จึงไม่เลือกตาม occupancy แม้ runtime/CSV รองรับ source indices อิสระอยู่แล้ว
+- วิธีใช้จริง: แยก full outputs ก่อนตามลำดับ source; เก็บรายการ partial source indices เรียง used count มาก→น้อย/tie index เดิม ใช้ head เป็น target/tail เป็นผู้ส่งและ pop กรอบท้าย; ไม่ mutate sheets/used และไม่เปลี่ยน CSV schema หรือ runtime
+- Scan/csvPlan และ loadPlan เรียก planner เดียวกัน ลำดับ/ชื่อ MIXED จึงตรงกัน และแผนเก่าที่ไม่ตรงถูกปฏิเสธก่อน copy/save; ให้ Scan ใหม่ก่อน Mix
+- หลักฐาน: Normal ผ่าน 114 mock checks รวม full-first, ตัวอย่าง occupancy 2/8/5/1/8/6 ได้ outputs 8/8/8/6, source immutability/determinism และ 64 ชุดจำนวนงานในแผ่นละ 4 กรอบได้ ceil(total/4) พร้อมไม่มีชิ้นงานซ้ำ/หาย; Scan→Mix 5 inputs ตรวจ D-full copy ก่อน B-target แล้ว C-final partial, ผู้ส่ง F/A และ OID/ตำแหน่งจริง; stale order CSV ต้องหยุดก่อน output
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; tests เดิมล้มตามคาดที่ลำดับ full-first/receiver และ donor tie เปลี่ยน จึงปรับ expected order และปรับ gap fixture ให้ target มีงานมากกว่าโดยคงการทดสอบ tail-first/CSV gap batches/no compact; ไม่มีการเปลี่ยน copy/save เพื่อทำให้ tests ผ่าน
+- ไฟล์/จุดเข้า: mix-normal.js — planConsolidation และ comment จุดเรียก; tests/normal-tests.js; README/HANDOFF/CHANGELOG
+- ข้อจำกัด: ใช้จำนวนงานเป็นลำดับความสำคัญ จำนวน output ต่ำสุดรับรองเฉพาะ capacity เท่ากัน; ไม่มีการแบ่งกลุ่มขนาด/เพิ่ม config; full copies คง afterMove เดิมไม่ใช้ และปัญหา cleanup/log ก่อนหน้ายังไม่แก้; ไม่แตะ L007/ไฟล์งานจริง
+- ถัดไป: Scan ใหม่และตรวจ full-first/ลำดับ MIXED/จำนวนงานและตำแหน่งใน Illustrator/NAS จริง พร้อมวัดเวลา ซึ่งยังไม่ได้รันในรอบนี้
+
+## ISSUE-NORMAL-TAIL-NO-COMPACT — ดึงงานจากท้าย donor โดยไม่เลื่อนงาน retained
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล`
+- เงื่อนไข/ความต้องการ: ผู้ใช้ต้องการดึงกรอบที่มีงานจากเลขมากไปน้อยภายใน donor แต่คงลำดับไฟล์เดิม และยกเลิกการ compact งานที่เหลือไปทางซ้าย
+- สาเหตุยืนยันจากโค้ดเดิม: planner ใช้ shift และจอง retained ที่ 0..count-1; csvPlan/loadPlan บังคับ mapping เรียงติดกัน; run เรียก compactRetained และใช้ filled เป็นเลขช่องรับงาน จึงเปลี่ยน pop อย่างเดียวไม่ได้
+- วิธีใช้จริง: occupied[retained[j]], donor pop, CSV retained ใช้เลขกรอบเดิม, loadPlan ตรวจ from===slot และ retained/moves ตรง expected plan; run ใช้ move.to และลบ compact helper/stage; filled คงเป็นจำนวนชิ้น ไม่ใช่เลขกรอบ; CSV batches แยกเมื่อกรอบรับงานไม่ต่อกัน
+- คงการลบ consumed และ VERIFY_CLEARED_SLOTS ก่อนเติม/save (บทเรียน ISSUE-CONSUMED-OVERLAP ยังมีผลแม้ไม่ compact); คง full input copy/no-open, MIXED order, Auto Mix และ no JSONL/history/output reopen
+- หลักฐาน: node tests/a1-dev-tests.js --csv-mix ผ่าน 104 checks; A งานกรอบ 1/3 รับ B กรอบ 4→2 และ 2→4, B เหลือกรอบ 1; อีกกรณี B เหลือกรอบ 2 ต้องคงกรอบ 2; แผ่นเดียวกรอบ 2/4 คงช่องว่าง 1/3; mock translate ของ retained โยน error หากถูกเรียกแต่ Scan→Mix ยังผ่าน; ตรวจ OID จริงรายกรอบและ saved_empty ตามตำแหน่ง
+- ตรวจเพิ่มเติม: donor หลายไฟล์ยังเรียงไฟล์เดิมแต่ดึงท้ายแต่ละไฟล์, CSV filled ไม่ครอบ retained คั่นกลาง, แผนดึงจากต้น/compact เดิมหยุดก่อนเปิด/save output; failed consumed removal ยังหยุดก่อน save ถัดไป; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล
+- แนวทางที่ลอง/ผล: ใช้ planner/CSV/runtime เดิม ไม่เพิ่ม abstraction/schema/config; rejection fixtures ครั้งแรกคืน wrapper แทน Document จึง Scan fail และไม่มี rows ให้ทดสอบ แก้ .doc และเพิ่ม assert ว่า Scan สำเร็จก่อนแก้ CSV แล้วผ่าน
+- ไฟล์/จุดเข้า: mix-normal.js — planConsolidation, csvPlan/loadPlan, run TRANSFER/CSV batch; tests/normal-tests.js; README/HANDOFF/CHANGELOG
+- ข้อจำกัด/ขั้นถัดไป: ต้อง Scan ใหม่ก่อน Mix เมื่อเปลี่ยนกติกานี้; final partial อาจมีช่องว่างต้นแผ่น/ระหว่างงานตามที่คงตำแหน่งเดิม; ยังไม่ทดสอบ EPS/Illustrator/NAS จริงหรือวัดเวลา ไม่แก้ mix-l007.js และไม่แก้ปัญหา log/cleanup เดิมในรอบนี้
+
+## ISSUE-NORMAL-AUTO-MIX — ตัวเลือกเริ่ม Mix ต่อจาก Scan โดยไม่ต้องกดอีกครั้ง
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล`
+- เงื่อนไข/ความต้องการ: ผู้ใช้ต้องการ checkbox ใน Normal ให้สร้าง EPS ต่อทันทีเมื่อ Scan สำเร็จ; default ต้องยังจบที่ Scan เพื่อไม่เริ่มเขียน output โดยไม่ได้เลือก
+- โค้ดเดิม: ปุ่ม Scan เรียก run(3) แล้ว alert ทุกครั้ง ต้องปิด alert และกด Start [ Mix ] เอง
+- วิธีใช้จริง: autoMix checkbox ใต้ Destination เริ่ม false; run ใช้ completed/mixNext ให้ mode 3 ที่สำเร็จและ cleanup ไม่ error เรียก run(1) หลังคืนค่า app โดยข้าม Scan alert; mode 1 ไม่ chain ต่อ จึงไม่มี recursive loop ไม่จำกัด; ปุ่มและ checkbox ยังปิดระหว่างสอง phase
+- หลักฐาน: node tests/a1-dev-tests.js --csv-mix ผ่าน 90 checks รวม Node VM syntax, ค่าเริ่มต้น off, unchecked/checked flow, alert เดียวตอนจบ, Scan/Mix logs แยก, Scan fail ไม่สร้าง Mix log, auto full input เปิดเพียง Scan แล้ว copy, manual Mix, zero-work และ save failure คืน controls/cleanup; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล
+- แนวทางที่ลอง/ผล: ใช้ run เดิมต่อกันเพียงสอง phase ไม่เพิ่ม wrapper/task queue/config; ไม่มีแนวทางแก้ที่ลองแล้วล้มเหลวในรอบนี้
+- ไฟล์/จุดเข้า: mix-normal.js — dialog autoMix, run completed/mixNext และ finally; tests/normal-tests.js; README/HANDOFF/CHANGELOG
+- ข้อจำกัด: ตัวเลือกคงเฉพาะ dialog ที่เปิดอยู่ ไม่บันทึกข้ามการเปิดสคริปต์; ยังไม่มี Stop ระหว่างรันและไม่แก้ native calls ที่ไม่คืนค่า หรือปัญหา cleanup/log จาก review ก่อนหน้า
+- ถัดไป: ทดสอบ checkbox/ข้อความไทย/layout และ Scan→Mix/full copy/error บน Illustrator/NAS จริง; ภาพหน้าต่างที่ให้ผู้ใช้เป็นภาพร่างข้อความ ไม่ใช่ screenshot จาก Illustrator
+
+## ISSUE-NORMAL-FULL-COPY — ไฟล์เต็มยังถูกเปิดซ้ำใน Mix เพื่อบันทึกชื่อใหม่
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล`
+- อาการ/เงื่อนไข: source เต็มทุกกรอบจาก Scan และไม่มีการย้ายงาน แต่ Create EPS เดิมยัง OPEN/FIT/INSPECT/clear/finish/saveAs; ผู้ใช้ต้องการคัดลอกเป็นชื่อใหม่ตรง ๆ
+- สาเหตุยืนยัน: run เดิม read(target.file) ก่อนแยกเงื่อนไข full แม้ planner ข้าม full donor แล้ว; source_signature ถูกเขียนใน CSV แต่ loadPlan ยังไม่ใช้ตรวจไฟล์สำหรับ fast path
+- วิธีใช้จริง: OUTPUT_PLAN ระบุ COPY_FULL/MIX ร่วมกันทั้งสองโหมด; full branch อยู่ก่อน read ใช้ File.copy หลังเช็ก exists/size/mtime เทียบ Scan และป้องกัน output เดิม; ตรวจ copy return/exists/size แล้วนับ saved, CSV saved และ status Copied; log SKIP OPEN_EPS/COPY_EPS ทั้ง debug/master
+- Scan ยังเปิดทุกไฟล์เพื่อยืนยัน occupancy; partial inputs ที่ Mix จนเต็มยังต้องเปิด/ย้าย/save ตามเดิม; ไฟล์เต็มคัดลอกไบต์ตรงและไม่เปลี่ยนสถานะเลเยอร์ตาม afterMove
+- loadPlan เก็บ signature จาก source rows ตรวจให้ตรงกัน และ full output ต้อง retained ครบ/no moves; schema เดิมและชื่อ MIXED เดิม แผน planned ที่มี signature/config/ชื่อถูกต้องยังใช้ได้ ไม่สร้าง JSONL/history
+- หลักฐาน: Node VM syntax + node tests/a1-dev-tests.js --csv-mix ผ่าน 79 checks; ตั้ง app.open ให้ throw หากเปิด full input ใน Mix แล้วยังผ่านทั้ง mixed/all-full batches, ตรวจสำเนาตรงไบต์และคง layer state, saved/progress/ชื่อ/ลำดับ/CSV; source size/mtime/missing, existing output, copy false/short และ full-plan tampering ต้องหยุด; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล
+- แนวทางที่ลอง/ผล: ใช้ข้อมูล occupancy/signature ที่มีอยู่และ File.copy ไม่เพิ่ม schema/config/dependency; mock File เติม metadata/source bytes/copy เฉพาะชุด Normal เพื่อทดสอบ I/O ที่ไม่เปิด Illustrator; ไม่มีแนวทางแก้ที่ลองแล้วล้มเหลวในรอบนี้
+- ไฟล์/จุดเข้า: mix-normal.js — loadPlan, OUTPUT_PLAN ใน run, VALIDATE_FULL_SOURCE/COPY_EPS; tests/normal-tests.js; README/HANDOFF/CHANGELOG
+- ข้อจำกัด: size/mtime ไม่ยืนยันเนื้อหาหากถูกแก้โดยคงสองค่าเดิม; copy ล้มเหลวอาจทิ้ง output ไม่ครบและต้องตรวจเองก่อนลองใหม่; ใช้งานผู้ใช้เดียว/ไม่แก้ต้นฉบับพร้อมกัน ปัญหา log/cleanup จาก review ก่อนหน้ายังไม่แก้; ไม่แตะ mix-l007.js หรือ NAS/EPS ของผู้ใช้
+- ขั้นถัดไป: ทดสอบ Scan→Mix ใน Illustrator/NAS จริงทั้ง full/partial และวัดเวลา; ยืนยันว่าต้องการคงต้นฉบับเต็มทั้งไบต์ตามวิธี copy ไม่มีการใช้ afterMove กับสำเนาเหล่านั้น
+
+## ISSUE-LOG-FILENAMES — ชื่อ log ต้องระบุโหมด Scan/Mix
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล` (Node ผ่าน ยังไม่ทดสอบ Illustrator/NAS)
+- อาการ/เงื่อนไข: ชื่อเดิม MiXXX[run id]-debug.txt และ MiXXX[run id]-Master log.txt ไม่ระบุโหมด ผู้ใช้ขอขีดหลัง MiXXX, โหมด Scan/Mix และท้าย master ตัวพิมพ์เล็ก
+- สาเหตุยืนยัน: run ของทั้งสองโมดูลต่อชื่อจาก id โดยตรง ไม่มี mode ใน filename
+- วิธีใช้จริงล่าสุด: logPrefix=logs.fullName+"/"+(mode===3?"Scan":"Mix")+"-"+id; debug ต่อ -debug.txt, report ต่อ -master.txt; ตามคำขอเพิ่มเติมย้าย Mode หน้าสุดและตัด MiXXX ออก คง run id ของแต่ละรอบ/เนื้อหา/ไฟล์เก่า
+- แนวทางที่ลอง: แก้เฉพาะจุดประกอบชื่อ ไม่เพิ่ม config/helper; ไม่มีแนวทางแก้โค้ดที่ลองแล้วล้มเหลว; legacy DEV test ที่อิงชื่อเวอร์ชันเก่าไม่เปลี่ยน
+- ไฟล์/ฟังก์ชัน: mix-normal.js/mix-l007.js — run; tests/csv-detail-tests.js ตรวจชื่อเต็มทั้งสองโหมดโดยรันบล็อกประกอบชื่อจาก source จริง
+- หลักฐาน: node tests/csv-detail-tests.js ผ่านทั้งสองโมดูลรวม syntax/CSV และชื่อ debug/master ทั้ง Scan/Mix; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks
+- ข้อจำกัด/ขั้นถัดไป: ตรวจชื่อจาก Scan→Mix ใน Illustrator/NAS จริง; เครื่องมือภายนอกที่ค้นชื่อเก่าต้องปรับ pattern เอง ไม่เปลี่ยนชื่อ log เก่าย้อนหลัง
+
+## ISSUE-NO-JSONL — ยกเลิก Frame Data.jsonl ทั้งสองโหมด
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล` (ผ่าน Node mocks ยังไม่ทดสอบ Illustrator/NAS)
+- อาการ/เงื่อนไข: Mix สร้าง Frame Data.jsonl ภายใต้โฟลเดอร์ EPS-MiXXX; ผู้ใช้ขอเลิกสร้างทั้ง Normal และ L007
+- สาเหตุยืนยัน: run สร้าง frameFile และเรียก recordFrames ตอน layout/filled/saved หรือ verified; recordFrames ใช้ quote และ writeLines บันทึก JSON
+- วิธีที่ใช้จริง: ลบ frameFile/ทุกจุดเรียก recordFrames และ helper recordFrames/quote ที่ไม่มี caller อื่นในทั้งสองโมดูล; คง writeLines สำหรับ debug/Master log และไม่แก้การสร้าง EPS/detail CSV หรือ checks เดิม
+- แนวทางที่ลอง: ลบตัวเขียนที่ไม่ใช้โดยตรง ไม่เพิ่ม flag/config; ไม่มีแนวทางแก้โค้ดที่ลองแล้วล้มเหลว
+- หลักฐาน: node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks รวม Scan→Mix/full/partial ไม่สร้าง JSONL, EPS/CSV/cleanup ยังผ่าน; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูลพร้อม syntax และ assert ว่าไม่มี .jsonl/recordFrames/WRITE_FRAME_DATA ใน source
+- ข้อจำกัด/ขั้นถัดไป: ไม่มี JSONL snapshots ใหม่สำหรับตรวจพิกัด/occupancy ย้อนหลัง; ไฟล์ JSONL เก่าไม่ถูกแตะ; ตรวจ Illustrator/NAS จริงทั้งสองโหมด โดย L007 รอบนี้ยังไม่รัน Scan→Mix เต็ม
+
+## ISSUE-CSV-NO-HISTORY — ยกเลิก history CSV ทั้งสองโหมด
+
+- วันที่ 2026-12-26; สถานะ: `รอยืนยันผล` (ผ่าน Node mocks ยังไม่ทดสอบ Illustrator/NAS)
+- อาการ/เงื่อนไข: Scan/Mix สร้าง history สะสมทุกครั้งที่บันทึก detail; ผู้ใช้ขอเลิกสร้างในทั้งสองโหมด และเดิม Mix หยุดเมื่อ history หาย
+- สาเหตุยืนยัน: csvCommit อ่าน/concat/เขียน store.history ก่อน detail; run ตรวจ existence และอ่าน history อีกครั้ง
+- วิธีใช้จริง: ลบ history ออกจาก store, csvCommit และ preflight ใน run ของ mix-normal.js/mix-l007.js; detail ยังคง validation, timestamp, expected guard และ csvReplace temp/backup ตามเดิม; history เก่าไม่ถูกอ่านหรือแก้ไข
+- แนวทางที่ลอง: ตัด dependency ตรงจุดเดิม ไม่เพิ่ม flag หรือเปลี่ยน schema; ไม่มีแนวทางแก้โค้ดที่ลองแล้วล้มเหลว
+- หลักฐาน: node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล รวมสร้าง/อัปเดต detail โดยไม่มี history, history เก่าเสียไม่กระทบ/ไม่ถูกแก้, quoting/timestamp, external edit, corrupt detail และ .tmp recovery guards; node tests/a1-dev-tests.js --csv-mix ผ่าน 63 checks รวม Scan→Mix ไม่สร้าง history
+- ข้อจำกัด/ขั้นถัดไป: ไม่มี snapshot history ใหม่ให้ย้อนดู; ตรวจ Scan→Mix ใน Illustrator/NAS จริง โดย L007 รอบนี้ทดสอบ CSV helpers/syntax ยังไม่รัน workflow เต็ม; แผน detail ต้องผ่านกฎเดิมและแผน completed ยังต้อง Scan ใหม่
+
+## ISSUE-NORMAL-NO-REOPEN — เลิกเปิด output กลับมาตรวจหลัง save
+
+- วันที่ 2026-12-25; สถานะ: `รอยืนยันผล`
+- เงื่อนไข/ความต้องการ: ผู้ใช้ไม่ต้องการเปิด EPS กลับมาตรวจเมื่อถึงขั้น save แล้ว เพื่อลดขั้นตอน; ยังไม่ได้วัดเวลาที่ประหยัดได้
+- สาเหตุยืนยันจากโค้ด: หลัง saveAs/close เดิมเรียก read(result), finishLayers verify และ inspect ซ้ำทุก output แล้วจึงลง verified
+- วิธีที่ใช้จริง: run saveAs สำเร็จแล้วเพิ่ม saved, ปิดเอกสารและเขียน saved metadata โดยไม่ read output; คง pre-save inspection/VERIFY_CLEARED_SLOTS/จำนวนงานตรงแผน/afterMove; ใช้กับทุก output รวมไฟล์เต็มและแผ่นสุดท้ายไม่เต็ม
+- CSV saved/saved_empty แทน verified; recordFrames event saved มี frame bounds/used ทั้งหมดจาก targetSlots ในหน่วยความจำ; log/error/END ใช้ Saved EPS; schema ไม่เปลี่ยน แผนที่ยัง planned และ config/ชื่อเข้ากันยังใช้ได้ แผน completed ต้อง Scan ใหม่เช่นเดิม
+- หลักฐาน: node tests/a1-dev-tests.js --csv-mix ผ่าน 62 checks; mock app.open ปฏิเสธ output ทุกไฟล์หากถูกเปิดกลับและนับได้ 0 ครั้ง, ตรวจ saved snapshots/CSV, saveAs error ต้อง Saved EPS: 0 พร้อม failed CSV และ cleanup; regression ชื่อ/partial/full/URI ยังผ่าน
+- แนวทางที่ลอง/ผล: tests รอบแรกก่อนแก้ production หยุด only configured layers เพราะผู้ใช้ปิด FC Frame/OID แล้ว แต่ fixture สมมติว่าเปิดอยู่; แก้เฉพาะ test config สำหรับ optional layers ไม่คืน production config; สคริปต์แทนข้อความครั้งแรกไม่พบ block เพราะ CRLF และไม่เขียนไฟล์ จึงใช้ patch ลบ block แล้วสำเร็จ
+- ไฟล์/จุดเข้า: mix-normal.js — run ช่วง SAVE_EPS, recordFrames; tests/normal-tests.js; README.md/HANDOFF.md/CHANGELOG.md
+- ข้อจำกัด: saved หมายถึง saveAs คืนค่าสำเร็จ ไม่ได้รับรองข้อมูลบนดิสก์หลังบันทึก; ไม่มี post-save count/slot/state validation แล้ว; ไม่แก้ไฟล์ผลลัพธ์หรือสถานะเก่าของผู้ใช้ และไม่แก้ mix-l007.js
+- ถัดไป: รัน Illustrator ด้วย EPS จริง ตรวจการปิด/ชื่อ/CSV saved และเปิดผลลัพธ์ตรวจเองตามต้องการ พร้อมจับเวลา; ยังไม่ทดสอบ Illustrator/NAS จริง
+
+## ISSUE-NORMAL-MIXED-NAMES — ชื่อ output ตามลำดับรอบและไฟล์เต็มถูกใช้เป็น donor
+
+- วันที่ 2026-12-25; สถานะ: `รอยืนยันผล`
+- เงื่อนไข/ความต้องการ: ชื่อ input เป็น DATE-SHOP-SKU-NN.eps; ผู้ใช้ต้องการตัดลำดับท้ายและต่อ MIXED-ลำดับบันทึกทั้งรอบ รวมไฟล์เต็มที่ต้องไม่ย้ายชิ้นงาน
+- สาเหตุยืนยันจากโค้ดเดิม: outputFile คงชื่อเดิมทุกตัว; planner ดึงงานจาก donor ถัดไปโดยไม่ยกเว้นแผ่นเต็ม จึงสามารถแยกงานจากไฟล์เต็มไปเติมไฟล์ก่อนหน้า
+- วิธีใช้จริง: outputFile(root,source,file,order) แทน -NN.eps ท้ายชื่อด้วย -MIXED-XX.eps คงส่วน DATE/SHOP/SKU/subfolder; csvPlan/resultFile/run ส่งลำดับ i+1 ร่วมกัน; planner ข้าม donor ที่ occupied เท่ากับ capacity แต่ยังเก็บเป็น output ของตัวเอง
+- loadPlan สร้าง mapping ชื่อจาก source rows ด้วย planConsolidation และตรวจลำดับตรงแผน; schema ไม่เปลี่ยน แผนชื่อเก่าจะ Invalid or completed CSV plan; ให้ Scan ใหม่ก่อน Mix ไม่แก้ CSV ของผู้ใช้โดยตรง
+- หลักฐาน: node tests/a1-dev-tests.js --csv-mix ผ่าน 58 checks รวม Node VM syntax, ชื่อจริง SP/TT/ALL, DATE มีวงเล็บ, SKU สองส่วน, ลำดับ 100, uppercase EPS, subfolder, all-full planner, Scan→Mix 5 ชิ้นเป็น 2/2/1 โดย full input ห้าม duplicate/translate/remove, CSV verified และ URI/native path regression
+- แนวทางที่ลอง: ใช้ helper เดิมร่วมกับ planner เดิม ไม่เพิ่ม parser/config/dependency หรือคอลัมน์ใหม่; ไม่มีแนวทางแก้ที่ลองแล้วล้มเหลวในรอบนี้; ปรับ partial-donor fixture เป็น 2/3+2/3 แทนการใช้ full donor ตามกฎใหม่
+- ไฟล์/ฟังก์ชัน: mix-normal.js — outputFile/resultFile, planConsolidation, csvPlan/loadPlan, run; tests/normal-tests.js
+- ข้อจำกัด: ไฟล์เต็มยังเปิด/save สำเนา/ตั้งสถานะ selected layers/verify แต่ไม่ย้ายวัตถุ; ไม่เพิ่มเงื่อนไขแบ่งกลุ่มตาม SHOP/SKU; ชื่อไม่มี suffix -NN คงฐานแล้วต่อ MIXED; ตัวนับเริ่ม 01 แต่เกิน 99 ใช้ 100 ขึ้นไป ไม่เปลี่ยน version/tolerance
+- ขั้นถัดไป: Scan ใหม่และตรวจชื่อ/งานเต็ม/แผ่นสุดท้ายใน Illustrator ด้วย EPS จริง; ยังไม่วัดเวลา/ทดสอบ NAS ไม่แก้ mix-l007.js หรือ main/selector
+
 ## ISSUE-NORMAL-LAYER-CONFIG — Normal เปลี่ยนกฎเลือกเลเยอร์/A1 และเลิก workflow BG
 
 - วันที่ 2026-12-24; สถานะ: `รอยืนยันผล`
@@ -186,11 +295,14 @@ console.log('PASS 6 L007 self-checks; syntax passed');
 ## ISSUE-NAS-LAUNCHER — ตัวโหลด NAS รอตรวจสภาพแวดล้อมจริง
 
 - สถานะ: `รอยืนยันผล`
+- 2026-12-26: เปลี่ยนชื่อเป็น EPS MiXXX-selector.js พร้อม path ใน main และ tests; เนื้อหา selector ไม่เปลี่ยน (SHA-256 ตรงก่อนเปลี่ยน) หาก main เรียกชื่อใหม่แต่ NAS ยังมีเฉพาะชื่อเก่าจะเกิด Selector not found ตามเงื่อนไข exists ใน main; วางชื่อใหม่ก่อนอัปเดต main และเก็บชื่อเก่าไว้จนเลิกใช้ main เก่าทุกชุด ดู NAS-LAUNCHER.md
+- ตรวจรอบนี้: tests/launcher-tests.js เดิมรันไม่ผ่านก่อนแก้ โดย TypeError ที่ dialog.layout.layout เพราะ mock ไม่มี layout/size และยังใช้ชื่อหน้าต่าง/ปุ่มเก่า; แก้เฉพาะ mock ให้ตรง production ไม่แก้ UI จริง แล้ว node tests/launcher-tests.js ผ่าน 11 checks (รวมชื่อใหม่ทั้งสองโหมดและ selector หาย) และ node tests/nas-entry-tests.js ผ่าน 3 scenarios; ยังไม่ทดสอบ Illustrator/NAS หรือเผยแพร่
+- 2026-12-25: เพิ่ม entry `EPS MiXXX.js` บนเครื่อง เรียก main บน UNC เดียวกับ selector; หาก main หายจะแจ้ง `Main script not found` พร้อม path และหาก evalFile error จะแจ้งข้อความ error; ไม่ได้ยืนยันว่า NAS จริงมีปัญหา `node tests/nas-entry-tests.js` ผ่าน 3 mock scenarios (สำเร็จ/ไฟล์หาย/evalFile error) ยังต้องตรวจ Illustrator/สิทธิ์ NAS จริง ไม่มีวิธีที่ลองแล้วล้มเหลวรอบนี้ ดูวิธีติดตั้งล่าสุดใน NAS-LAUNCHER.md
 - อาการ/เงื่อนไข: main แจ้ง Set nasPath เมื่อยังไม่ตั้ง UNC; หาก share/selector/โฟลเดอร์โหมด/ไฟล์เวอร์ชันไม่พร้อม จะหยุดพร้อมข้อความ ไม่สลับไปโมดูลอื่น
 - สาเหตุที่ยืนยันได้ตอนเริ่ม: ยังไม่ได้ตั้ง UNC และ repo ไม่มี mix-normal.js/mix-l007.js สำหรับแต่ละเวอร์ชัน; ไม่ได้ยืนยันปัญหาการเชื่อมต่อ NAS จริง
 - วิธีที่ใช้: main ตรวจ UNC และโหลด selector หลังเลือกโหมด; selector คัดโฟลเดอร์ vX.Y.Z ที่มีไฟล์ เรียงเลขเวอร์ชัน ตรวจไฟล์อีกครั้งก่อน evalFile และส่ง error ให้ main แจ้งพร้อม path
 - หลักฐาน: node tests/launcher-tests.js ผ่าน 11 mock checks รวม Normal/L007, numeric sort, Cancel, config ว่าง, selector หาย/ผิดรูปแบบ, folder หาย, ไม่มีเวอร์ชัน, ไฟล์หายหลังเลือก และ module error; ไม่มีแนวทางที่ลองแล้วไม่สำเร็จในรอบนี้
-- ไฟล์: EPS MiXXX-main.js, MiXXX-selector.js, tests/launcher-tests.js; วิธีติดตั้ง/Tree อยู่ NAS-LAUNCHER.md
+- ไฟล์: EPS MiXXX-main.js, EPS MiXXX-selector.js (เดิม MiXXX-selector.js), tests/launcher-tests.js; วิธีติดตั้ง/Tree อยู่ NAS-LAUNCHER.md
 - ผู้ใช้ยืนยัน root `G:\004 Program\illustrator-Stuff\EPS MiXXX` และจะวางโมดูลเอง; Get-PSDrive G / net use G: ไม่พบ drive/connection และ HKCU\Network\G ไม่คืน RemotePath ใน session นี้ จึงแปลง UNC ไม่สำเร็จ ไม่ใช่หลักฐานว่า NAS ของผู้ใช้ใช้งานไม่ได้
 - ล่าสุดผู้ใช้ยืนยัน UNC ของ G: เป็น `\\gc-artwork\GC-Design`; ตั้ง nasPath เต็มใน main แล้ว ปรับ mock ให้ใช้ค่าตั้งต้นจริง ผ่าน 11 checks
 - งานค้าง: ผู้ใช้จัดวางและทดสอบ ScriptUI/evalFile/สิทธิ์ share ใน Illustrator; ตัวโหลดไม่ rollback ผลของโมดูลที่รันแล้ว error
@@ -216,6 +328,7 @@ console.log('PASS 6 L007 self-checks; syntax passed');
 
 ### ISSUE-CONSUMED-OVERLAP — งานที่ส่งไปแล้วค้างช่อง1 แล้ว retained เลื่อนมาทับ
 
+- อัปเดต 2026-12-26: Normal เลิก compact แล้ว แต่ยังต้องลบ consumed และตรวจ VERIFY_CLEARED_SLOTS ก่อนเติม/save เพื่อไม่ให้ชิ้นงานที่ส่งแล้วติด output อีก ดู ISSUE-NORMAL-TAIL-NO-COMPACT; รายละเอียดด้านล่างเป็นประวัติก่อนเปลี่ยนกติกา
 - วันที่: 2026-12-21; สถานะ: รอยืนยันผล
 - อาการ/เงื่อนไข: donor ส่งชิ้นแรกไป output ก่อนแล้วถูกเปิดจาก EPS เดิมเป็น output ถัดไป จึงต้องลบ consumed ก่อนเลื่อนชิ้นที่เหลือ
 - หลักฐานจริง log 1797839424243: target 1219-20-ALL-N017-04-L-01.eps REMOVE_ALREADY_MOVED #1 → CLEAR ผ่าน → COMPACT #2→#1 ถึง #7→#6 → save/reopen แล้ว Multiple A1 groups in slot #1; Verified EPS=2
