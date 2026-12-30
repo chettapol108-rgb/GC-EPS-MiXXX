@@ -1,5 +1,115 @@
 # GC-Order-Adjustment
 
+## Normal recovery: Receiver fallback after failed Donors (2026-12-29)
+
+Later outputs still finish their original mappings first. Recovery fills only their remaining empty frames using the failed output's Donors in ascending MIX_slot order; when those run out, it uses that failed output's Receiver jobs from highest MIX_slot to lowest. Transferred Receiver jobs become Donors of their new target, with original ref_filename/ref_slot preserved. Remaining Receiver jobs stay in their original frames without compaction. If all jobs are transferred, absorbed_empty skips creating/retrying that output. Existing state/detail/Plan sync, save-order numbering, and retry bounds remain unchanged.
+
+The production change only extends the existing recovery queue. Tests were added/updated for partial Receiver fallback and complete absorption, but were NOT run under AGENTS.md. Runtime and Illustrator/NAS validation remain pending.
+
+## Normal: number deferred saves in execution order (2026-12-29)
+
+After a recoverable save failure, unfinished output groups are reordered so later sheets run first and the failed receiver retries at the end. Their MIXED suffixes are regenerated in that order; completed EPS files are never renamed. The failed receiver keeps its original Receiver frames, while remaining Donors are packed into its lowest empty frames in their existing order. The next receiver's original mappings remain protected.
+
+Internal state now includes template_source to preserve receiver identity after renumbering. The reader accepts legacy 14-column fixed-number state; new state has 15 columns. Detail and Plan keep their existing headers and follow the updated names/slots. Retry bounds use receiver source paths rather than changing output indices. A completed legacy output with numbering gaps stops renumbering instead of changing existing results. State/detail/Plan writes are sequential, not an atomic transaction.
+
+Tests were updated for renumbering, retry packing, legacy state and repeated failures but were NOT run: AGENTS.md requires an explicit user test instruction. Real Illustrator/NAS behavior is unverified.
+
+## Normal: number deferred saves in execution order (2026-12-29)
+
+After a recoverable save failure, unfinished output groups are reordered so later sheets run first and the failed receiver retries at the end. Their MIXED suffixes are regenerated in that order; completed EPS files are never renamed. The failed receiver keeps its original Receiver frames, while remaining Donors are packed into its lowest empty frames in their existing order. The next receiver's original mappings remain protected.
+
+Internal state now includes template_source to preserve receiver identity after renumbering. The reader accepts legacy 14-column fixed-number state; new state has 15 columns. Detail and Plan keep their existing headers and follow the updated names/slots. Retry bounds use receiver source paths rather than changing output indices. A completed legacy output with numbering gaps stops renumbering instead of changing existing results. State/detail/Plan writes are sequential, not an atomic transaction.
+
+Tests were updated for renumbering, retry packing, legacy state and repeated failures but were NOT run: AGENTS.md requires an explicit user test instruction. Real Illustrator/NAS behavior is unverified.
+
+## Normal recovery: keep the next plan, then add failed Donors (2026-12-29)
+
+After a missing/zero-byte save failure, later unfinished outputs keep every existing Receiver and Donor mapping. Only their empty slots receive extra Donor rows from the failed output, ordered by that output's MIX_slot ascending. Failed Receiver rows are not redistributed. Unused Donors and Receivers remain in the failed output for its existing bounded retry/resume. State, detail and Plan sync remain unchanged.
+
+A returned Donor may reference the next receiver's own original EPS at a different frame. Those original objects are held through clearing and transferred from the open document; this avoids opening the same source twice and does not compact retained jobs. ref_slot always stays the original source frame. Normal 133 checks and all five save-recovery scenarios pass, along with resume/CSV/save diagnostics suites. Illustrator/NAS validation and the cause of error 8700 remain untested/unfixed.
+
+## Normal recovery: keep the next plan, then add failed Donors (2026-12-29)
+
+After a missing/zero-byte save failure, later unfinished outputs keep every existing Receiver and Donor mapping. Only their empty slots receive extra Donor rows from the failed output, ordered by that output's MIX_slot ascending. Failed Receiver rows are not redistributed. Unused Donors and Receivers remain in the failed output for its existing bounded retry/resume. State, detail and Plan sync remain unchanged.
+
+A returned Donor may reference the next receiver's own original EPS at a different frame. Those original objects are held through clearing and transferred from the open document; this avoids opening the same source twice and does not compact retained jobs. ref_slot always stays the original source frame. Normal 133 checks and all five save-recovery scenarios pass, along with resume/CSV/save diagnostics suites. Illustrator/NAS validation and the cause of error 8700 remain untested/unfixed.
+
+## Normal Plan CSV: source frame numbers (2026-12-29)
+
+Plan reports now use `MIX_filename,MIX_slot,ref_filename,ref_slot,role`. `MIX_slot` is the former destination `slot`; `ref_slot` is the 1-based original frame in `ref_filename`, for both Receiver and Donor rows. Empty rows have blank references. Scan and recovery report writes use this same layout. State/detail formats and the movement plan are unchanged; existing report files are updated on the next normal Scan/Mix write, not by a separate migration.
+
+## Normal Plan CSV: source frame numbers (2026-12-29)
+
+Plan reports now use `MIX_filename,MIX_slot,ref_filename,ref_slot,role`. `MIX_slot` is the former destination `slot`; `ref_slot` is the 1-based original frame in `ref_filename`, for both Receiver and Donor rows. Empty rows have blank references. Scan and recovery report writes use this same layout. State/detail formats and the movement plan are unchanged; existing report files are updated on the next normal Scan/Mix write, not by a separate migration.
+
+## Normal: continue after missing/zero-byte save failures (2026-12-28)
+
+Normal checks that saveAs produced an existing, nonempty EPS without reopening it. Only a SAVE_EPS failure with no output or a zero-byte output is deferred: close the failed document, remove its zero-byte output, and redistribute pending work into later unfinished outputs. Failed output frames enter the queue from last to first. A receiver's own pending jobs are restored in their original frames before incoming work, avoiding local compaction or opening a source twice. Source references always point to original EPS files. Completed outputs and their mappings are excluded.
+
+Any remaining failed sheet gets one retry at the end of the run. Persistent failures stay pending/failed for resume; the result shows Pending EPS and Incomplete, not a clean success. A sheet emptied by redistribution uses absorbed_empty and is skipped without claiming an EPS was saved. Nonzero output errors, copy errors, CSV errors and cleanup errors still stop the run. This does not fix Illustrator error 8700 itself.
+
+State, five-column detail and the Plan report now track the current plan. Internal layer_config adds a recovery marker when mappings change; original-plan validation remains strict and recovery plans still require unique, complete source-piece mapping and unchanged sources. State commits first; the two reports follow, and resume refreshes them from state. These writes are not one atomic transaction: a CSV error stops the run and reports may temporarily lag. Close CSVs in Excel before running.
+
+Mock validation: save-recovery-tests covers thrown/zero-byte/repeated saves, retry bounds, completed later outputs, resume, all original jobs and matching CSVs. Normal regression remains 133 checks; resume/CSV/save diagnostics suites pass. Real Illustrator/NAS and the original cancelled-save cause remain untested.
+
+## Resume and automatic recovery — Normal / L007 (2026-12-28)
+
+The plan panel keeps the separate Scan and Mix buttons. Select `ต่อจากแผนเดิมที่พบ` to enable Mix for a readable plan with unfinished outputs, or `Scan และเริ่มแผนใหม่` to enable Scan. Folder edits, Browse, frame-size changes and run completion refresh the controls. Normal's existing optional Scan→Mix checkbox remains available.
+
+Mix loads the complete original mapping and Plan ID. Normal trusts all-slot `saved/saved_empty`; L007 trusts `verified/verified_empty`. Completed outputs are skipped without checking their existence, size or contents. Every other output is rebuilt in full from unchanged originals; any existing unfinished EPS is archived first. Source size/modification time is checked for sources needed by pending outputs; a mismatch stops and requires choosing a new Scan. This does not detect edits preserving both metadata values.
+
+Recovery reads and validates the current authoritative CSV first (`MiXXX_state.csv` for Normal, `MiXXX_L007_detail.csv` for L007). If missing or invalid, it tries a valid `.bak`; a conflicting known Plan ID is rejected. `.tmp` is never promoted. Recovery files go into `Destination/backup/<unique attempt>/`; when restoring, the root `.bak` remains available until its rename back to the authoritative CSV succeeds. If neither candidate is usable, processing stops and asks for a new Scan. Normal's readable detail and Plan report are not recovery authorities.
+
+New Scan archives this mode's old state/detail/Plan CSVs and their `.tmp/.bak` companions; it keeps old EPS output folders and the other mode's CSVs. Backup copies every selected file and checks byte size before removing originals, preserves relative subfolders, and attempts to restore removed originals if a later removal fails. Backup failures stop before creating a new plan or replacing the unfinished EPS. Do not run multiple writers against one Destination.
+
+The `backup` directory is hidden through a temporary Windows Script Host VBScript helper, following the [Adobe community's folder-hiding approach](https://community.adobe.com/questions-652/extendscript-create-hidden-folder-785559). It uses filesystem attributes directly, without constructing shell commands. Failure or no response stops before moving originals. The local sandbox denied the attempted real helper check; Illustrator `File.execute`, Windows Script Host availability, ScriptUI and NAS behavior still need user testing. Automated tests were stopped at the user's request.
+
+## Resume and automatic recovery — Normal / L007 (2026-12-28)
+
+The plan panel keeps the separate Scan and Mix buttons. Select `ต่อจากแผนเดิมที่พบ` to enable Mix for a readable plan with unfinished outputs, or `Scan และเริ่มแผนใหม่` to enable Scan. Folder edits, Browse, frame-size changes and run completion refresh the controls. Normal's existing optional Scan→Mix checkbox remains available.
+
+Mix loads the complete original mapping and Plan ID. Normal trusts all-slot `saved/saved_empty`; L007 trusts `verified/verified_empty`. Completed outputs are skipped without checking their existence, size or contents. Every other output is rebuilt in full from unchanged originals; any existing unfinished EPS is archived first. Source size/modification time is checked for sources needed by pending outputs; a mismatch stops and requires choosing a new Scan. This does not detect edits preserving both metadata values.
+
+Recovery reads and validates the current authoritative CSV first (`MiXXX_state.csv` for Normal, `MiXXX_L007_detail.csv` for L007). If missing or invalid, it tries a valid `.bak`; a conflicting known Plan ID is rejected. `.tmp` is never promoted. Recovery files go into `Destination/backup/<unique attempt>/`; when restoring, the root `.bak` remains available until its rename back to the authoritative CSV succeeds. If neither candidate is usable, processing stops and asks for a new Scan. Normal's readable detail and Plan report are not recovery authorities.
+
+New Scan archives this mode's old state/detail/Plan CSVs and their `.tmp/.bak` companions; it keeps old EPS output folders and the other mode's CSVs. Backup copies every selected file and checks byte size before removing originals, preserves relative subfolders, and attempts to restore removed originals if a later removal fails. Backup failures stop before creating a new plan or replacing the unfinished EPS. Do not run multiple writers against one Destination.
+
+The `backup` directory is hidden through a temporary Windows Script Host VBScript helper, following the [Adobe community's folder-hiding approach](https://community.adobe.com/questions-652/extendscript-create-hidden-folder-785559). It uses filesystem attributes directly, without constructing shell commands. Failure or no response stops before moving originals. The local sandbox denied the attempted real helper check; Illustrator `File.execute`, Windows Script Host availability, ScriptUI and NAS behavior still need user testing. Automated tests were stopped at the user's request.
+
+## Normal: readable detail and internal state (2026-12-28)
+
+`MiXXX_detail.csv` now contains only output frames and five columns: `MIX_filename,slot,OID,status,update_time`. It uses output basenames, physical 1-based slots, UTF-8 BOM, and the same OIDs/status/timestamps as the internal state. Keep OID as text when importing into Excel to retain leading zeros. The view is refreshed after each state update; edits to this report do not change the Mix plan.
+
+Normal keeps the existing 14-column mapping/validation data in `MiXXX_state.csv`. Do not edit this file. Mix reads and validates state, while `MiXXX_Plan-<run id>.csv` remains the readable source-reference snapshot. Run Scan again after updating; legacy detail alone cannot start Mix. L007 is unchanged.
+
+Close the readable detail in Excel before Scan/Mix if Excel locks it. A view-write failure stops processing; state may already be committed while the readable view is still older. Existing temp/backup recovery guards remain enabled. Tests: 133 Normal mock checks and both-module CSV helper checks pass; real Illustrator/Excel/NAS validation remains pending.
+
+## Normal: readable detail and internal state (2026-12-28)
+
+`MiXXX_detail.csv` now contains only output frames and five columns: `MIX_filename,slot,OID,status,update_time`. It uses output basenames, physical 1-based slots, UTF-8 BOM, and the same OIDs/status/timestamps as the internal state. Keep OID as text when importing into Excel to retain leading zeros. The view is refreshed after each state update; edits to this report do not change the Mix plan.
+
+Normal keeps the existing 14-column mapping/validation data in `MiXXX_state.csv`. Do not edit this file. Mix reads and validates state, while `MiXXX_Plan-<run id>.csv` remains the readable source-reference snapshot. Run Scan again after updating; legacy detail alone cannot start Mix. L007 is unchanged.
+
+Close the readable detail in Excel before Scan/Mix if Excel locks it. A view-write failure stops processing; state may already be committed while the readable view is still older. Existing temp/backup recovery guards remain enabled. Tests: 133 Normal mock checks and both-module CSV helper checks pass; real Illustrator/Excel/NAS validation remains pending.
+
+## Normal: readable Scan plan (2026-12-28)
+
+After successful scanning, planning and detail commit, Normal writes `Destination/MiXXX_Plan-<Scan run id>.csv`. It contains `MIX_filename,slot,ref_filename,role`, one row per physical output frame. Paths are full native paths to distinguish identical names in subfolders. `Receiver` means retained artwork (including full-file copies), `Donor` means incoming artwork, and `Empty` has a blank reference. Slots start at 1. The report uses UTF-8 with BOM and normal CSV quoting for Excel, including Thai filenames.
+
+The report is a snapshot for users, not a Mix input. Mix continues using MiXXX_detail.csv and never updates the readable report. `WRITE_PLAN_CSV` is logged in debug/master; a report write error stops Scan and prevents Auto Mix. A detail plan may already be committed in that case. No history or JSONL is created. Normal tests: 125 mock checks pass; real Illustrator/Excel/NAS validation remains pending.
+
+## Normal: readable Scan plan (2026-12-28)
+
+After successful scanning, planning and detail commit, Normal writes `Destination/MiXXX_Plan-<Scan run id>.csv`. It contains `MIX_filename,slot,ref_filename,role`, one row per physical output frame. Paths are full native paths to distinguish identical names in subfolders. `Receiver` means retained artwork (including full-file copies), `Donor` means incoming artwork, and `Empty` has a blank reference. Slots start at 1. The report uses UTF-8 with BOM and normal CSV quoting for Excel, including Thai filenames.
+
+The report is a snapshot for users, not a Mix input. Mix continues using MiXXX_detail.csv and never updates the readable report. `WRITE_PLAN_CSV` is logged in debug/master; a report write error stops Scan and prevents Auto Mix. A detail plan may already be committed in that case. No history or JSONL is created. Normal tests: 125 mock checks pass; real Illustrator/Excel/NAS validation remains pending.
+
+## CSV locked during Scan/Mix (2026-12-28)
+
+Both modules now log CSV updates as `CSV_COMMIT`. If another app blocks CSV replacement, processing stops with the file error and a request to close the CSV. A failed update removes only the temporary file created by that attempt when the original is safe; failed rollback keeps `.tmp/.bak` for manual recovery. Existing recovery files are never deleted automatically.
+
+The script cannot prevent Excel or another app from opening the CSV. Close it while Scan/Mix runs. If Mix has already started before it stops, keep its outputs and logs, then Scan again before Mix; the workflow does not resume a partly processed CSV. This change does not fix Illustrator's separate `SAVE_EPS` cancellation. Checks use mocks; Excel/NAS locking still needs a real run.
+
 ## Normal: full copies first, busiest targets and lightest sources (2026-12-26)
 
 The planner puts all full-input copies first, in their original source order. It then ranks partial inputs by occupied count, largest first. Targets come from the front and sending files from the back; ties use the existing source index, so equally occupied targets use the earlier path and sending files use the later path first. Only an index list is sorted: source sheets, CSV identities and original frame numbers stay unchanged. Sending files still give up their highest remaining occupied frame, and retained jobs never compact.

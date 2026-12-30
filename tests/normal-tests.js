@@ -28,11 +28,17 @@ context.File.prototype.copy = function(path) {
     context.outputs[path] = context.docFactory(this);
     return true;
 };
+require('./resume-mock')(context);
 const source = fs.readFileSync('mix-normal.js', 'utf8').replace(/^\uFEFF/, '').replace(/^#target[^\r\n]*/, '');
 new vm.Script(source);
 vm.runInContext(source.replace('    dialog.show();', `
-    api={cfg:cfg,autoMix:autoMix,identify:identify,inspect:inspect,clear:clearEmptySlots,name:outputFile,plan:planConsolidation,
+    api={cfg:cfg,autoMix:autoMix,resumeChoice:resumeChoice,newChoice:newChoice,scanButton:scanButton,mixButton:mixButton,
+        identify:identify,inspect:inspect,clear:clearEmptySlots,name:outputFile,plan:planConsolidation,
         rule:transferRule,finish:finishLayers,key:layerConfigKey,csvRead:csvRead,csvText:csvText,
+        readReport:function(file,header){
+            var previous=csvHeader;csvHeader=header || ['MIX_filename','MIX_slot','ref_filename','ref_slot','role'];
+            try{return csvRead(file);}finally{csvHeader=previous;}
+        },
         run:function(mode){
             source.text='/source';output.text='/destination';
             if(mode===3) for(var i=0;i<inputNames.length;i++) {
@@ -48,7 +54,9 @@ let reopened = 0;
 const openInput = context.app.open;
 context.app.open = function(file) {
     if(context.outputs[file.fsName]) {reopened++; throw Error('output must not reopen');}
-    return openInput(file);
+    const doc=openInput(file), save=doc.saveAs;
+    doc.saveAs=function(result){save(result);context.files[result.fsName]=['saved EPS bytes'];};
+    return doc;
 };
 let checks = 0;
 function check(value, label) { assert(value, label); checks++; }
@@ -57,8 +65,10 @@ const defaults = JSON.stringify(api.cfg.transferLayers);
 function reset() {
     api.cfg.transferLayers = JSON.parse(defaults);
     api.autoMix.value = false;
+    api.newChoice.value = true; api.resumeChoice.value = false;
     context.files = {}; context.outputs = {}; context.alerts = [];
     context.sourceTimes = {}; context.copyCalls = []; context.copyFailure = false; context.copyShort = false;
+    context.backupCopyBlocked=false; context.hideBlocked=false; context.removeBlocked=null;
     context.inputNames = ['A.eps', 'B.eps']; context.failOpen = false;
 }
 function threeFrames(f) {
@@ -183,7 +193,7 @@ for (const partial of [false, true]) {
     };
     api.run(3);
     check(/Saved: 0/.test(context.alerts.at(-1)), 'Scan succeeds');
-    check(context.files['/destination/MiXXX_detail.csv'].join('\n').includes('layer_config'), 'CSV persists layer config');
+    check(context.files['/destination/MiXXX_state.csv'].join('\n').includes('layer_config'), 'CSV persists layer config');
     api.run(1);
     check(new RegExp('Saved: '+(partial ? 2 : 1)).test(context.alerts.at(-1)), 'Mix succeeds with expected output count');
     check(savedStates.every(Boolean) && savedStates.length === (partial ? 2 : 1), 'state is applied before every save');
@@ -213,7 +223,7 @@ api.run(3); api.run(1);
 check(/Target slot not cleared as planned/.test(context.alerts.at(-1)) &&
     Object.keys(context.outputs).length === 1 && context.opened === 0, 'failed consumed removal stops before the second save');
 reset();
-context.files['/destination/MiXXX_detail.csv'] = ['filename,slot,OID,status,update_time,kind,plan_id,source_root,source_filename,source_slot,bounds,oid_status,source_signature'];
+context.files['/destination/MiXXX_state.csv'] = ['filename,slot,OID,status,update_time,kind,plan_id,source_root,source_filename,source_slot,bounds,oid_status,source_signature'];
 api.run(1);
 check(/Invalid CSV header/.test(context.alerts.at(-1)), 'old CSV schema cannot drive the changed workflow');
 
@@ -250,7 +260,7 @@ context.docFactory = file => {
     return f.doc;
 };
 api.run(3);
-const scanRows = api.csvRead(new context.File('/destination/MiXXX_detail.csv'));
+const scanRows = api.csvRead(new context.File('/destination/MiXXX_state.csv'));
 const scanOutputs = [...new Set(scanRows.filter(r => r[5] === 'output').map(r => r[0]))];
 check(scanOutputs.map(p => p.split('/').pop()).join(',') ===
     '1224(T)-ALL-N015-01-MIXED-01.eps,1224(T)-ALL-N015-01-MIXED-02.eps,1224(T)-SP-N015-02-MIXED-03.eps',
@@ -280,18 +290,18 @@ check(Object.keys(context.outputs).join(',') === scanOutputs.join(','), 'actual 
 check(Object.keys(context.outputs).map(p => api.inspect(context.outputs[p], false, true).filter(s => s.used).length).join(',') ===
     '2,2,1', 'mixed, full and final partial sheets keep all five pieces');
 check(scanOutputs[2].includes('/sub/') && context.opened === 0, 'subfolder output and cleanup preserved');
-const savedRows = api.csvRead(new context.File('/destination/MiXXX_detail.csv')).filter(r => r[5] === 'output');
+const savedRows = api.csvRead(new context.File('/destination/MiXXX_state.csv')).filter(r => r[5] === 'output');
 check(savedRows.every(r => /^saved/.test(r[3])) && savedRows.some(r => r[3] === 'saved_empty'), 'renamed outputs reach saved/saved_empty CSV status');
 check(!Object.keys(context.files).some(p => /\.jsonl$/i.test(p)),
     'Scan and Mix do not create JSONL for full and partial outputs');
 api.run(1);
-check(/Invalid or completed CSV plan/.test(context.alerts.at(-1)), 'completed renamed plan cannot run again');
+check(/Saved: 3/.test(context.alerts.at(-1)) && !api.mixButton.enabled, 'completed plan skips outputs and disables Mix');
 
 reset();
 context.docFactory = () => fixture(false).doc;
 api.run(3);
 // The schema is unchanged, but old output names must be rejected before EPS is saved.
-const detailPath = '/destination/MiXXX_detail.csv';
+const detailPath = '/destination/MiXXX_state.csv';
 context.files[detailPath] = [context.files[detailPath].join('\n').replace(/A-MIXED-01\.eps/g, 'A.eps')];
 api.run(1);
 check(/Invalid or completed CSV plan/.test(context.alerts.at(-1)) && !Object.keys(context.outputs).length,
@@ -333,6 +343,32 @@ check(api.csvRead(new context.File(detailPath)).filter(r => r[5] === 'output').e
     'failed save never gets a saved CSV status');
 context.app.open = openBeforeSaveFailure;
 
+reset(); context.docFactory = () => fixture(false).doc;
+api.run(3);
+const renameBeforeCsvLock = context.File.prototype.rename;
+let csvLocked = false;
+context.app.open = function(file) {
+    const doc = openBeforeSaveFailure(file), save = doc.saveAs;
+    doc.saveAs = function(result) {save(result); csvLocked = true;};
+    return doc;
+};
+context.File.prototype.rename = function(name) {
+    if (csvLocked && this.fsName === detailPath) {this.error = 'sharing violation'; return false;}
+    return renameBeforeCsvLock.call(this, name);
+};
+try {
+    api.run(1);
+    check(/Close the CSV/.test(context.alerts.at(-1)) && /Step: CSV_COMMIT/.test(context.alerts.at(-1)),
+        'CSV locked after EPS save reports the CSV commit and asks to close the CSV');
+    check(Object.keys(context.outputs).length === 1 && context.opened === 0,
+        'CSV lock keeps the saved EPS and closes documents');
+    check(!context.files[detailPath + '.tmp'] && !context.files[detailPath + '.bak'],
+        'CSV lock during Mix leaves no new temp or backup');
+} finally {
+    context.File.prototype.rename = renameBeforeCsvLock;
+    context.app.open = openBeforeSaveFailure;
+}
+
 // A batch of full sheets copies all outputs without any Illustrator opens in Mix.
 function fullFixture() {
     const f = fixture(false); f.empty.pageItems[0].contents = 'second'; return f.doc;
@@ -358,7 +394,7 @@ for(const change of ['size', 'mtime', 'missing']) {
     if(change === 'mtime') context.sourceTimes['/source/A.eps'] = 2000;
     if(change === 'missing') delete context.files['/source/A.eps'];
     api.run(1);
-    check(/Full source changed; Scan again/.test(context.alerts.at(-1)) && !context.copyCalls.length && !Object.keys(context.outputs).length,
+    check(/Source changed; Scan again/.test(context.alerts.at(-1)) && !context.copyCalls.length && !Object.keys(context.outputs).length,
         'full-copy branch rejects source '+change+' change after Scan');
 }
 reset(); context.inputNames = ['A.eps']; context.docFactory = fullFixture;
@@ -366,8 +402,9 @@ api.run(3);
 const existingOutput = api.csvRead(new context.File(detailPath)).find(r => r[5] === 'output')[0];
 context.files[existingOutput] = ['keep existing bytes'];
 api.run(1);
-check(/Output already exists/.test(context.alerts.at(-1)) && !context.copyCalls.length &&
-    context.files[existingOutput].join('') === 'keep existing bytes', 'direct copy never overwrites an existing output');
+check(/Saved: 1/.test(context.alerts.at(-1)) && context.copyCalls.length === 1 &&
+    Object.keys(context.files).some(p => p.includes('/backup/') && context.files[p].join('') === 'keep existing bytes'),
+    'unfinished output is archived before copying it again');
 
 for(const failure of ['copyFailure', 'copyShort']) {
     reset(); context.inputNames = ['A.eps']; context.docFactory = fullFixture;
@@ -483,7 +520,7 @@ const renameBeforeGaps = context.File.prototype.rename;
 let gapStates = [];
 context.File.prototype.rename = function(name) {
     const result = renameBeforeGaps.call(this, name);
-    if(result && name === 'MiXXX_detail.csv') {
+    if(result && name === 'MiXXX_state.csv') {
         gapStates.push(api.csvRead(new context.File(detailPath)).filter(r => r[5] === 'output' && /A-MIXED-01\.eps$/.test(r[0]))
             .map(r => r[3]).join(','));
     }
@@ -620,4 +657,79 @@ context.files[detailPath] = [api.csvText(staleRankingRows)];
 api.run(1);
 check(/Invalid or completed CSV plan/.test(context.alerts.at(-1)) && !context.copyCalls.length && !Object.keys(context.outputs).length,
     'a stale source-order mapping is rejected before any full copy or Mix output');
+reset(); context.inputNames = ['A,ไทย.eps','B.eps','Full.eps'];
+context.docFactory = file => frameFixture(file.name === 'Full.eps' ? [a1,a3,b1,b2,b4,uniqueA] :
+    file.name.indexOf('A,') === 0 ? [a1,'',a3,b1,'',b2] : ['',b4,'','','','']).doc;
+api.run(3);
+const reportPaths = Object.keys(context.files).filter(p => /\/MiXXX_Plan-\d+\.csv$/.test(p));
+check(reportPaths.length === 1 && /Saved: 0/.test(context.alerts.at(-1)), 'successful Scan creates one user-readable plan in Destination');
+const reportPath = reportPaths[0], reportBytes = context.files[reportPath].join('\n');
+const reportRows = api.readReport(new context.File(reportPath));
+check(reportBytes.startsWith('\uFEFFMIX_filename,MIX_slot,ref_filename,ref_slot,role\r\n') && reportRows.length === 12,
+    'plan has the requested header, UTF-8 BOM and one row per output slot');
+check(reportRows.filter(r => r[4] === 'Receiver').length === 10 && reportRows.filter(r => r[4] === 'Donor').length === 1 &&
+    reportRows.filter(r => r[4] === 'Empty').length === 1, 'full copies and retained jobs are Receivers, incoming jobs Donors and empty slots Empty');
+const planDetail = api.csvRead(new context.File(detailPath)).filter(r => r[5] === 'output');
+check(reportRows.every((r,i) => r[0] === planDetail[i][0] && r[1] === planDetail[i][1] && r[2] === planDetail[i][8] && r[3] === planDetail[i][9]),
+    'report paths, physical slots and source references exactly match the actual CSV plan');
+check(reportRows.some(r => r[2] === '/source/A,ไทย.eps') && reportRows.some(r => r[4] === 'Empty' && r[2] === '' && r[3] === ''),
+    'Thai and comma-containing paths round-trip correctly and empty slots have no reference');
+api.run(1);
+check(/Saved: 2/.test(context.alerts.at(-1)) && context.files[reportPath].join('\n') === reportBytes &&
+    Object.keys(context.files).filter(p => /\/MiXXX_Plan-\d+\.csv$/.test(p)).length === 1,
+    'Mix uses the plan without rewriting or creating a user plan report');
+reset(); context.docFactory = () => fixture(false).doc; context.failOpen = true;
+api.run(3);
+check(!Object.keys(context.files).some(p => /MiXXX_Plan-/.test(p)), 'failed Scan creates no plan report');
+reset(); context.docFactory = () => fixture(false).doc; api.autoMix.value = true;
+const openBeforePlanFailure = context.File.prototype.open;
+context.File.prototype.open = function(mode) {
+    if(mode === 'w' && /MiXXX_Plan-.*\.csv\.tmp$/.test(this.fsName)) return false;
+    return openBeforePlanFailure.call(this,mode);
+};
+api.run(3);
+context.File.prototype.open = openBeforePlanFailure;
+check(/WRITE_PLAN_CSV/.test(context.alerts.at(-1)) && !Object.keys(context.outputs).length &&
+    !Object.keys(context.files).some(p => /\/Mix-.*-debug\.txt$/.test(p)),
+    'report write failure stops Scan and prevents Auto Mix from starting');
+const publicDetail = '/destination/MiXXX_detail.csv';
+const publicHeader = ['MIX_filename','slot','OID','status','update_time'];
+reset();
+context.docFactory = file => {
+    const f = fixture(false);
+    f.work.pageItems[0].contents = file.name === 'A.eps' ? '00123456789012' : '00123456789013';
+    if(file.name === 'B.eps') f.empty.pageItems[0].contents = '00123456789014';
+    return f.doc;
+};
+api.run(3);
+const publicRows = api.readReport(new context.File(publicDetail),publicHeader);
+const internalRows = api.csvRead(new context.File(detailPath)).filter(r => r[5] === 'output');
+check(context.files[publicDetail].join('\n').startsWith('\uFEFF'+publicHeader.join(',')) &&
+    publicRows.length === 4 && publicRows.every(r => r.length === 5), 'detail contains only five readable columns and output slots');
+check(publicRows.every((r,i) => r[0] === new context.File(internalRows[i][0]).name &&
+    r[1] === internalRows[i][1] && r[2] === internalRows[i][2] && r[3] === internalRows[i][3] && r[4] === internalRows[i][4]),
+    'detail projects exact filenames, physical slots, OIDs, status and timestamps from state');
+check(publicRows.some(r => r[2] === '00123456789012') && publicRows.some(r => r[3] === 'planned_empty' && !r[2]),
+    'readable detail preserves leading-zero OIDs and empty frames');
+check(api.csvRead(new context.File(detailPath)).every(r => r.length === 15) && context.files[detailPath].join('\n').includes('layer_config'),
+    'state retains validation, mapping and template identity fields');
+context.files[publicDetail] = ['user-edited view is not a Mix input'];
+api.run(1);
+check(/Saved: 2/.test(context.alerts.at(-1)) && api.readReport(new context.File(publicDetail),publicHeader)
+    .every(r => /^saved/.test(r[3])), 'Mix reads protected state and refreshes the readable detail to saved/saved_empty');
+
+reset(); context.files[publicDetail] = ['legacy 14-column detail'];
+api.run(1);
+check(/Scan first to create MiXXX_state.csv/.test(context.alerts.at(-1)) && context.files[publicDetail][0] === 'legacy 14-column detail',
+    'old detail alone cannot start Mix and remains untouched until a new Scan');
+
+reset(); context.docFactory = () => fixture(false).doc; api.autoMix.value = true;
+context.removeBlocked = publicDetail;
+context.files[publicDetail] = ['previous readable detail'];
+api.run(3);
+context.removeBlocked = null;
+check(/Close files in Excel/.test(context.alerts.at(-1)) && !Object.keys(context.outputs).length &&
+    context.files[publicDetail][0] === 'previous readable detail', 'locked readable detail stops Scan/Auto Mix without destroying the previous view');
+check(!context.files[detailPath] && !context.files[publicDetail+'.tmp'] && !context.files[publicDetail+'.bak'],
+    'archive lock stops before creating the new state or temporary files');
 console.log('PASS '+checks+' checks (Normal)');

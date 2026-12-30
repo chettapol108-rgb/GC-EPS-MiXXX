@@ -1,5 +1,236 @@
 # Changelog
 
+## 2026-12-30 — Normal ใช้การแปลง CMYK
+
+- ตรวจพบ mix-normal.js version 0.3.1 มีการแปลง CMYK ตรงกับ mix-normal-cmyk.js แล้ว โดยต่างเฉพาะชื่อหน้าต่าง; แผ่นเต็มเปิดและ save แทน copy ตรง
+- signature มี |cmyk จึงต้อง Scan ใหม่สำหรับแผน Normal เดิม; Resume ข้ามผลที่บันทึกแล้ว; ไม่แก้สำเนาหรือ L007
+- ผู้ใช้แจ้งว่าสำเนาน่าจะใช้งานพอได้แล้ว; agent ตรวจความต่างจากการอ่านเท่านั้น ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ รวมถึงผลสี Illustrator/EPS จริง ไฟล์ที่เกี่ยวข้อง mix-normal.js, HANDOFF.md, CHANGELOG.md
+
+## 2026-12-30 — สำเนา Normal สำหรับแปลง CMYK
+
+- สร้าง mix-normal-cmyk.js จาก Normal โดยสั่ง selectall และ Colors8 ก่อนบันทึกผล Mix และเปิดแผ่นเต็มเพื่อแปลงก่อน save แทนการคัดลอกตรง ต้นฉบับและ L007 ไม่เปลี่ยน
+- แยก signature ของแผน ต้อง Scan ใหม่; Resume ข้ามผลที่บันทึกแล้ว ควรใช้ Destination แยกจาก Normal
+- เลือกเฉพาะ object ที่ Illustrator เลือกได้ หากไม่มีให้หยุด; ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ รวมถึง Illustrator ผลสีและ EPS จริง
+
+## 2026-12-30 — L007 กำหนด hide/lock ของ layer/group ก่อน save
+
+- เพิ่ม GC_CONFIG.outputStates ระบุ name,type(layer/group),hidden,locked; ค่าเริ่มต้นซ่อนและล็อก Border ทั้งสองชนิด จับชื่อ case-sensitive ตรงตัว กฎแรกที่ตรงชนะ ไม่มีชื่อข้าม ใช้ [] เพื่อไม่ทำงาน
+- เพิ่ม setItemHidden/setItemLocked/applyOutputStates ใช้กับ nested layers/groups และคืน hidden/locked เดิมของ container ที่ไม่ตรงกฎหลังเข้าถึงลูก; เรียกหลัง finalize SKU ก่อน save เฉพาะ Mix ไม่เปลี่ยน full-copy/Scan/Donor ตาม default กระทบน้อยที่สุดที่แจ้งผู้ใช้
+- outputStateKey validate config และรวม signature ในแผน ต้อง Scan ใหม่เมื่อเปลี่ยน; ไม่เปลี่ยน transferLayers/planner/CSV schema หรือ Normal/shared runtime/tests; รักษา version 0.2.5 เดิม
+- ไฟล์ mix-l007.js/HANDOFF.md/CHANGELOG.md/TROUBLESHOOTING.md; ตรวจอ่าน/references/git diff --check เท่านั้น ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ ไม่รัน tests/syntax/runtime ดู ISSUE-L007-OUTPUT-STATES
+
+## 2026-12-30 — L007 เก็บ FC และแสดง SKU เฉพาะช่องว่างสุดท้ายตาม plan
+
+- mix-l007.js เพิ่ม emptySlots จาก outputPlan.filled ที่ loadPlan validate แล้ว ใช้ร่วมกันโดยไม่เปลี่ยน planner/config/CSV; preserveEmptyFC กัน Group FC Frame Layer1 ใน final-empty slot ก่อนลบ/compact ถ้า retained ต้องย้ายให้ใช้ working duplicate เก็บต้นฉบับอยู่ที่เดิม
+- finalizeBackgrounds จับ Group ของ SKU layer/sublayer ด้วย centerSlot: hidden=false เฉพาะช่องว่างและ true เมื่อมีงาน; ทำหลัง FINISH_LAYERS ก่อน save เพื่อไม่ถูกซ่อนกลับ; ไม่แตะ SKU เมื่อไม่มีช่องว่าง/full-copy; คง guard locked layer/hidden ancestor และหยุดเมื่อ Group นอกกรอบหรือขาดในช่องว่าง
+- ไม่แก้ผลเก่าที่ Resume ข้าม; ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md เท่านั้น รักษางานเดิม ไม่แก้ Normal/shared runtime/tests
+- ตรวจอ่าน/ค้นผู้เรียกและ git diff --check ของโค้ดผ่าน (LF/CRLF warning); ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ ไม่รัน tests/syntax/runtime ไม่ยืนยัน Illustrator/NAS หรือ CSV จริงบน G: ดู ISSUE-L007-EMPTY-FC-SKU
+
+## 2026-12-30 — L007 อ่านเฉพาะ Name/OID และเลือก Group ด้วยจุดกึ่งกลาง
+
+- เพิ่ม scopedTextFrames ใช้ร่วมใน oidLayerValues/identify: เดิน layer tree แล้วอ่านเฉพาะ OID หรือ Name รวม group/sublayer ไม่อ่าน doc.textFrames; identify ใช้ nameTexts ซ้ำแทนรวบรวมทั้งเอกสารรอบสอง ลบ inside ที่ไม่ใช้แล้ว
+- COLLECT_LAYER ย้าย relevant check ก่อน loop pageItems และเก็บเฉพาะ GroupItem ลูกตรง layer ที่ config เลือก; จับด้วย centerSlot อย่างเดียว ไม่ใช้ bounds/clipped fallback/A1 override; คง guard หลายงานใน wrapper และเพิ่มหยุดหาก A1 กับ group center คนละช่อง
+- loose objects ไม่ถูกย้าย/ล้าง ส่วน children ภายใน Group ย้ายไปทั้งชุด; อ่าน OID เดี่ยวได้แต่ต้องอยู่ใน Group หากต้องการย้ายไปด้วย; เพิ่ม marker scoped-text-group-center บังคับ Scan ใหม่เพราะขอบเขต collect เปลี่ยน
+- ไฟล์ mix-l007.js/HANDOFF.md/CHANGELOG.md/TROUBLESHOOTING.md; ไม่แก้ Normal/shared runtime/tests ไม่ย้อนการแก้เดิม; ตรวจอ่าน/ค้น references และ git diff --check ของ mix-l007.js ผ่าน (LF/CRLF warning) ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ ไม่รัน tests/syntax/runtime ดู ISSUE-L007-SCOPED-GROUPS
+
+## 2026-12-30 — L007 ค้น PathItem เฉพาะใต้ CutLine
+
+- inspect/COLLECT_FRAMES เปลี่ยนจากวน doc.pathItems แล้ว onCut เป็น collectFrames ที่หา layer ชื่อตรง cfg.cutLayer และอ่านเฉพาะ subtree รวม group/compound path/sublayer; ตรวจ parent เพื่อไม่เก็บลูกซ้ำ ลบ onCut ที่ไม่มีผู้เรียกแล้ว
+- คงตัวกรองชื่อ ^N[0-9]+_CutLine$ และ finite/positive bounds/การเรียง slot เดิม; log START เปลี่ยน DocumentPaths เป็น Scope=CutLine subtree และเลข Path อ้างลำดับใน CutLine แทน index ทั้งเอกสาร; ไม่เปลี่ยน config/planner/CSV marker
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ Normal/shared runtime/tests หรือย้อนการแก้เดิมของผู้ใช้
+- ตรวจอ่าน/ค้น callers/references และ git diff --check เฉพาะ mix-l007.js ผ่าน (คำเตือน LF/CRLF); ยังไม่ได้ทดสอบตามคำสั่งผู้ใช้ ไม่รัน tests/syntax/runtime ไม่อ้างความเร็วที่วัดแล้ว ดู ISSUE-L007-CUTLINE-SCOPE
+
+## 2026-12-30 — L007 รับเฉพาะ TextFrame ลงท้าย -A1 หรือ _A1
+
+- identify เปลี่ยน regex จากรับชื่อ A1 ล้วนด้วยเป็นรับเฉพาะ suffix -A1/_A1 แบบไม่แยกตัวพิมพ์; คงเงื่อนไขมีข้อความ, layer Name, Group ขึ้นต้น N และการจับกรอบตามจุดกึ่งกลาง
+- เพิ่ม marker a1-suffix ใน layerConfigKey เพื่อบังคับ Scan ใหม่ก่อน Mix; คง config/Normal/planner/schema/paths เดิม; fixtures เดิมบางส่วนใช้ชื่อ A1 ล้วนยังไม่ได้ปรับตามขอบเขตผู้ใช้
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน/ค้น references/diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-A1-SUFFIX
+
+## 2026-12-30 — L007 รับกรอบตามชื่อ N[ตัวเลข]_CutLine
+
+- inspect เปลี่ยนเกณฑ์ COLLECT_FRAMES ให้รับ PathItem ชื่อตรง `N[0-9]+_CutLine` ภายใต้ layer CutLine รวม sublayers โดยไม่ใช้ minimumHeightCm หรือ rectangle/area tolerance; ตรวจ bounds finite และกว้าง/สูงเป็นบวกก่อนใช้; log แสดงจำนวนชื่อที่ข้ามและขนาด/เวลาเดิม
+- ลบ minimumHeightCm จาก config; คง toleranceCm สำหรับ owner, sameSize 0.1 pt สำหรับคู่กรอบ และ rectangle helper ที่ใช้กับ background; เพิ่ม marker named-cutline เพื่อให้ Scan ใหม่ก่อน Mix เพราะรายการกรอบอาจเปลี่ยน
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน/ค้น callers/diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-NAMED-CUTLINE
+
+## 2026-12-30 — L007 ลดการตรวจซ้ำระหว่าง Mix
+
+- ลบ VERIFY_CLEARED_SLOTS ที่ inspect ซ้ำหลังล้าง และการเปิดผลลัพธ์ซ้ำพร้อม VERIFY_LAYER_STATE/INSPECT_OUTPUT/VERIFY_OUTPUT หลัง save; CHECK_SAVED_EPS ตรวจ existence/ขนาด >0 หลัง save และ close ก่อนเปลี่ยนสถานะ
+- mixed output บันทึก saved/saved_empty, full copy บันทึก copied; loadPlan ยอมรับสถานะใหม่และ verified/verified_empty เดิมสำหรับ resume โดยคง schema/Plan ID และไม่บังคับ Scan ใหม่จากรอบนี้; log แจ้ง Saved EPS แทน Verified EPS
+- คง validation ต้นทาง/แผน/การรวบรวมวัตถุและตรวจ Donor/copy guards; ไม่เปลี่ยน planner, transfer, CSV schema หรือ Normal; ยังไม่พบ L007 Mix log ใน workspace เพื่อวัด Donor เปิดซ้ำข้ามแผ่น จึงไม่เปลี่ยนลำดับแผนหรือ cache เอกสาร
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน/ค้น references/diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS; เสี่ยงไม่พบงานเหลือหลังล้างหรือผล save ผิดแม้ไฟล์ไม่ว่าง ดู ISSUE-L007-LEAN-MIX
+
+## 2026-12-30 — L007 เพิ่มเวลารายขั้นใน Mix
+
+- ใช้ stage()/seconds() เดิมครอบ RECOVER_PLAN/VALIDATE_PENDING_SOURCES/FIND_RECOVERY_FILES/PREPARE_OUTPUT_PATH/VALIDATE_FULL_SOURCE/PREPARE_TARGET_SLOTS, unlock/restore/finish/verify layers, VALIDATE_DONOR_SLOT และ VERIFY_OUTPUT โดยรักษาลำดับ/validation/ผล return/error เดิม
+- แยก READ_STATE_CSV/WRITE_STATE_CSV/WRITE_DETAIL_CSV และ UPDATE_CSV_STATUS จาก CSV_COMMIT/WRITE_PLAN_CSV ที่มีเวลาอยู่แล้ว; เติม MAP_A1/PLAN_CONSOLIDATION/REMOVE_EMPTY_OBJECT และเวลา OUTPUT ต่อแผ่นทั้ง Mix/copy/skip/fail รวม cleanup
+- ทุกเวลาใช้ Elapsed=… s สองตำแหน่งตามเดิม; debug มีรายละเอียดขั้นย่อย master มีขั้นหลัก; Scan ที่ใช้ inspect/CSV ร่วมกันมีเวลาเพิ่มด้วย; ไม่เปลี่ยน stage/logger/planner/mapping/config marker/schema/options/path หรือเพิ่มเงื่อนไขให้ Scan ใหม่
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน callers/โค้ด/diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS; log เพิ่ม I/O และเวลาขั้นแม่รวมขั้นลูก ดู ISSUE-L007-MIX-TIMING
+
+## 2026-12-29 — L007 ยกเลิกการตรวจ crosses slot boundary
+
+- ลบ Wrapper/Artwork boundary rejection และ helper overlaps/boundaryDetails ที่ไม่ใช้แล้ว; คงการตรวจหลายงานใน wrapper เดียวและ A1 mapping
+- Artwork ที่ owner/clippedBounds จับไม่ได้ใช้ centerSlot เป็น fallback เพื่อให้ยัง transfer วัตถุยื่นขอบได้; หากศูนย์กลางอยู่นอกทุกกรอบบันทึก SKIP UNASSIGNED_OBJECT แทน error; คง finite bounds/overlapping slot guards
+- marker boundary-center-fallback ใหม่ทำให้ต้อง Scan ใหม่ก่อน Mix เพราะการเก็บวัตถุอาจต่างจากแผนเดิม; ไม่แก้ Normal/config ค่าที่ผู้ใช้แก้ค้าง/planner/schema/paths
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน/ค้น references/diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-NO-BOUNDARY-CHECK
+
+## 2026-12-29 — L007 ลบ rowTolerancePt และส่วนที่อ้างอิง
+
+- ลบ config, field ใน log COLLECT_FRAMES, loop จัดกลุ่มแถวด้วย tolerance และเงื่อนไขกรอบต้องอยู่แถวเดียว; คง sort top มาก→น้อย/left น้อย→มากเมื่อ top เท่ากัน และการตรวจ sameSize เดิม พร้อมแก้ข้อความ error ให้ตรงเงื่อนไข
+- เพิ่ม marker frame-order-top-left ให้ต้อง Scan ใหม่ก่อน Mix เพราะเลขกรอบอาจต่างจากแผนเก่า; คง toleranceCm=0/config อื่นที่ผู้ใช้แก้ค้าง ไม่แก้ Normal/planner/transfer/copy/CSV schema หรือ paths
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่าน/ค้น references/diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-REMOVE-ROW-TOLERANCE
+
+## 2026-12-29 — L007 แยกไฟล์เต็มชื่อเดิมจากผล Mix ตามโครงสร้างที่ผู้ใช้ยืนยัน
+
+- คืน state/detail/Plan และ logs ไป Destination root; ลบ planStore/การค้นแผนในโฟลเดอร์รอบที่ไม่ตรงความต้องการ; state schema/backup/CSV guards เดิม คงผลลัพธ์เก่าบนดิสก์ไว้ ต้อง Scan ใหม่จาก marker layout ใหม่
+- planner แยก EPS เต็มตั้งแต่ Scan ออกจาก Donor; copy ทั้งไฟล์ไป Destination ตามโฟลเดอร์ย่อยและชื่อเดิม ตรวจ source signature/ผล copy/exists/size แล้ว verified โดยไม่เปิด Mix/save/ปรับ layer เช่นรูปแบบ Normal
+- EPS จากการรวมงานวางตรง EPS-MiXXX-[Scan ID] ใช้เลข Mix เฉพาะงานรวมเริ่ม 01; plannedFile ใช้ path ร่วมใน csvPlan/loadPlan/log/runtime; loadPlan สร้าง used indices และห้าม full sources เป็น Donor/แผน full mapping ไม่ครบ
+- Plan สร้างแยกทุก Frame Set ที่เลือก แม้ไม่มี output จะมีเฉพาะ header; Plan ID ของรายงานใช้ Scan ID เดิมเมื่อ resume; mixed source กลายเป็นเต็มหลัง Mix ยังคงเป็น Mix output
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ Normal/ไฟล์ส่วนกลาง/ต้นฉบับ EPS/CSV ตัวอย่าง; ตรวจอ่านและ diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-OUTPUT-LAYOUT
+
+## 2026-12-29 — L007 เก็บ CSV/logs ร่วมกับ EPS ในโฟลเดอร์รอบ
+
+- แผนใหม่เก็บ state/detail/Plan และ logs ใต้ Destination/EPS-MiXXX-[Scan run ID] เดียวกับ EPS; EPS คงโครงสร้างโฟลเดอร์ย่อยจาก Source และชื่อผลลัพธ์เดิม; Mix/resume ใช้โฟลเดอร์ของแผนเดิม ไม่ใช้ Mix run ID สร้างโฟลเดอร์ใหม่
+- เพิ่ม planStore สำหรับสร้าง path และค้นโฟลเดอร์รอบล่าสุดที่มี L007 state หรือ .bak; ตรวจ Plan ID ตรงชื่อโฟลเดอร์ทั้ง state/backup ถ้าไม่มีใช้ state ที่ root แบบเดิม โดยยังตรวจแผน/source/config ตามเดิม ไม่เดาย้ายแผนเก่า; planFiles ตรวจเฉพาะ reportRoot ของแผนปัจจุบัน
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่เปลี่ยน planner/transfer/EPS paths/schema/Normal; ตรวจอ่านและ diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-RUN-FOLDER
+
+## 2026-12-29 — L007 ลบ Group ในกรอบว่างของ Receiver ตามจุดกึ่งกลาง
+
+- ตามคำชี้แจงล่าสุด เปลี่ยนจาก hide เป็นลบ: inspect ใช้ centerSlot จับ Group ในเลเยอร์ config เข้ากรอบว่างได้แม้ bounds ยื่นออก; clearEmptySlots เดิมลบทั้ง Group เฉพาะ Receiver พร้อม REMOVE_EMPTY_OBJECT log ก่อน compact/เติม Donor
+- centerSlot ตรวจ bounds เป็นตัวเลข finite และไม่จับซ้ำหลายกรอบ; ใช้ขอบ left/top รวม right/bottom ไม่รวมเหมือน A1; คง boundary guards ของงานที่มี A1 และการตรวจกรอบว่างหลัง save/reopen
+- เพิ่ม marker empty-group-center ใน layerConfigKey จึงต้อง Scan ใหม่; คงแผน Receiver มาก/Donor น้อยจากรอบก่อน, config/version ที่ผู้ใช้แก้ค้าง, Normal และต้นฉบับ EPS
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่านและ diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS ดู ISSUE-L007-EMPTY-GROUP-CENTER
+
+## 2026-12-29 — L007 เลือก Receiver งานมากและ Donor งานน้อย
+
+- planConsolidation เลือกไฟล์ที่เหลืองานมากสุดเป็น Receiver และรับจากไฟล์ที่เหลืองานน้อยสุดซึ่งขนาดกรอบจริงตรงกัน; tie คง source order เดิม ดึงเลขกรอบน้อย→มากและ compact retained ตามเดิม; marker ใหม่ใน layerConfigKey ป้องกันใช้แผนเก่าจึงต้อง Scan ใหม่
+- คำขอ hide Group ตามจุดกึ่งกลางในกรอบว่างของ Receiver ยังรอระบุความหมาย config (ทุก transferLayers หรือเฉพาะ visible=false) จึงยังไม่แก้การซ่อน/ล้าง/verify
+- ไฟล์ mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่านและ diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้; capacity ต่างกันแต่ขนาดเท่ากันอาจไม่ให้ output ต่ำสุด ดู ISSUE-L007-RECEIVER-ORDER
+
+## 2026-12-29 — L007 แยก CSV อ่านง่ายและเพิ่มเวลา COLLECT_FRAMES
+
+- ศึกษา Normal และ CSV ตัวอย่างที่ผู้ใช้ระบุ: detail เฉพาะ output เป็น MIX_filename/slot/OID/status/update_time; เก็บข้อมูลระบบ schema เดิม 19 คอลัมน์ใน MiXXX_L007_state.csv แยกจาก detail; report มี UTF-8 BOM และยังใช้ writer/lock/rollback เดิม
+- เพิ่ม MiXXX_Plan-set 6-[plan ID].csv, set 3 และ set 2 เฉพาะ set ที่มีผลลัพธ์ มี MIX_filename/MIX_slot/ref_filename/ref_slot/role; แยกตามจำนวนกรอบของแผ่นรับ คง full paths ตามตัวอย่างและ ref_slot เดิมแม้ compact; csvCommit sync รายงานและ resume สร้าง reports ซ้ำจาก state ที่ตรวจแล้ว
+- ต้อง Scan ใหม่หากมีแต่ detail เก่า โดยสำรองก่อนเขียนตามเดิม; เก็บ state/report .tmp/.bak ใน recovery flow; ไม่เปลี่ยนการจับคู่ขนาด/transfer/save/CSV ตัวอย่าง/Normal
+- COLLECT_FRAMES มีจำนวน path ในเอกสาร/ใน CutLine, จำนวนข้ามจากรูปทรงและความสูง, จำนวนรับ และ elapsed วินาที พร้อมกรอบเรียงเลข/ขนาด cm/bounds ใน debug; summary START/PASS และกรณีไม่มีกรอบ FAIL ลง debug/master
+- ไฟล์: mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่านและ diff เท่านั้น ไม่รัน tests/syntax/runtime ตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/Excel/NAS; state และ report อาจไม่ตรงกันหากเขียน report ล้ม ดู ISSUE-L007-CSV-REPORTS
+
+## 2026-12-29 — L007 เลือก Mix ต่อหลัง Scan
+
+- เพิ่ม checkbox Auto Mix ค่าเริ่มต้นปิด; เมื่อ Scan เขียนแผนและ cleanup สำเร็จและปุ่ม Mix พร้อมใช้งาน เริ่ม Mix ผ่าน run(1) และ validation เดิมโดยไม่แสดง alert คั่น; Scan ล้ม/cleanup ล้ม/ไม่มีแผนพร้อม Mix ไม่เริ่ม
+- ไฟล์: mix-l007.js, HANDOFF.md, CHANGELOG.md; ตรวจอ่านและ diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน Illustrator/NAS; คง Frame Set ที่แก้ค้างเดิม
+
+## 2026-12-29 — L007 เลือก Frame Set ตามจำนวนกรอบ
+
+- เพิ่ม checkbox Frame Set 6 – 3"x5", 3 – A5 และ 2 – A4 ค่าเริ่มต้นเลือกทั้งหมด; Scan เลือกตามจำนวนกรอบจริงหลัง inspect โดยคงแสดงขนาด cm และจับคู่ตามขนาดจริง; บันทึกชุดและไฟล์ที่ข้ามใน log
+- บันทึกตัวเลือกใน CSV เดิมเพื่อป้องกันต่อแผนด้วยตัวเลือกใหม่; แผน sizes เดิมใช้ต่อได้หากทุก source มีจำนวนกรอบในชุดที่เลือก ดู ISSUE-L007-FRAME-SET
+- ไฟล์: mix-l007.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ตรวจอ่านและ diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน runtime/Illustrator/NAS
+
+## 2026-12-29 — L007 อ่านขนาดกรอบจริงโดยไม่เลือกก่อน Scan
+
+- เอาตัวเลือกขนาดและตัวกรองสามขนาดออก ให้ Scan รับทุกขนาดที่ผ่านกฎกรอบเดิม พร้อมแสดงขนาดจริงเป็น cm ใน Status และจัดกลุ่มตามขนาดเดิม; แผนใหม่บันทึก sizes:all ส่วน loadPlan ยอมรับ config แผนเดิมพร้อมตรวจ layer config และความสอดคล้องทุกแถว
+- ตรวจเปรียบเทียบ Normal: state แยกจาก detail แบบอ่านง่ายและมี Plan CSV ระบุ Receiver/Donor/Empty เป็นตัวเลือกที่นำมาปรับใช้ได้ แต่ต้องออกแบบการย้ายแผนและการ sync; L007 มี CSV commit/backup, stage log และ SAVE_EPS_ERROR อยู่แล้ว จึงยังไม่คัดลอกเพิ่ม
+- ไฟล์: mix-l007.js, HANDOFF.md, CHANGELOG.md; ตรวจอ่านโค้ดและ diff เท่านั้น ไม่รันทดสอบตามคำสั่งผู้ใช้ ยังไม่ยืนยัน runtime/Illustrator/NAS และแผนเก่ายังคงมีเฉพาะไฟล์ที่ Scan เดิมเลือกไว้
+
+## 2026-12-29 — Normal เพิ่ม Receiver fallback หลัง failed Donors หมด
+
+- redistributeFailed ต่อ Receiver ของแผ่น fail จากกรอบท้าย→ต้นหลังคิว Donor แรก→ท้าย เพื่อเติมเฉพาะช่องว่างของปลายทางที่คงแผนเดิม; production เพิ่มเฉพาะ queue extension/comment
+- งานที่ส่งกลายเป็น Donor ของปลายทางใหม่โดยคง ref_filename/ref_slot; Receiver ที่เหลือไม่เลื่อน หากถูกดึงหมดใช้ absorbed_empty/no retry ตามเดิม; ไม่แก้ planner ปกติ/schema/copy-save/renumber/CSV sync/L007
+- ไฟล์: mix-normal.js, tests/save-recovery-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; เพิ่ม/ปรับ tests สำหรับ Receiver จากท้าย/คงกรอบต้น และ fully absorbed ไม่มี retry พร้อม conservation แต่ไม่รันตาม AGENTS.md
+- ตรวจอ่าน/formatting เท่านั้น ยังไม่ยืนยัน syntax/runtime/Illustrator/NAS ผลผ่านเก่าไม่ครอบคลุมรอบนี้ ดู ISSUE-NORMAL-RECEIVER-FALLBACK
+
+## 2026-12-29 — Normal เลื่อนเลข MIXED ตามคิว save และเติม Donor ที่เหลือก่อน retry
+
+- recovery คง completed output names แล้วเรียง pending ถัดไปก่อน failed receiver ที่ไปท้ายคิว พร้อมเปลี่ยนชื่อใน state/detail/Plan; run rebuild sequence และจำกัด retry ด้วย source filepath ไม่ใช่ index ที่เปลี่ยนได้
+- failed receiver คง Receiver กรอบเดิม แต่ Donor ที่เหลือถูกนำไปลงช่องว่างเลขน้อยสุดตามลำดับเดิม; ref_filename/ref_slot ไม่เปลี่ยน แผนเดิมของ future outputs ไม่ถูกแทนที่
+- เพิ่ม template_source ใน internal state เป็นคอลัมน์ที่ 15 และให้ csvRead รับ legacy 14 คอลัมน์แบบชื่อเลขเดิม; loadPlan ใช้ receiver identity จาก metadata ตรวจ allowed templates/ชื่อ MIXED ปัจจุบัน และคง config/signature/conservation/strict normal-plan guards
+- completed legacy output ที่มีเลขข้ามช่วงให้หยุดพร้อมคำอธิบาย ไม่ rename/overwrite ผลสำเร็จ; detail/Plan headers เดิม ไม่แก้ L007/planner ปกติ/ตัว copy-save
+- ไฟล์: mix-normal.js, tests/normal-tests.js, tests/save-recovery-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ปรับ tests สำหรับชื่อใหม่/Receiver identity/pack donor/legacy reader/multiple failures แต่ยังไม่รันตาม AGENTS.md ไม่อ้างผลเก่าว่าครอบคลุมรอบนี้
+- ตรวจอ่าน diff และ git diff --check เฉพาะไฟล์งาน ไม่มี whitespace errors; ยังไม่ทดสอบ syntax/runtime/Illustrator/NAS จริง ดู ISSUE-NORMAL-SAVE-ORDER-NAMES
+
+## 2026-12-29 — Normal recovery คงแผนถัดไปก่อนแล้วเติม Donor ของแผ่น fail จากกรอบแรก
+
+- redistributeFailed ไม่รื้อ future output mappings อีก; คง Receiver/Donor เดิมทุกกรอบ แล้วเติมเฉพาะช่องว่างด้วยแถว Donor ของ failed output ตาม MIX_slot น้อย→มาก; Receiver ของแผ่น fail และ Donor ที่เหลือคงไว้รอ retry เดิม
+- รองรับ returned Donor ที่อ้างต้นฉบับเดียวกับ receiver แต่ต่างกรอบ: loadPlan แยกเป็น move, run เก็บ localSources ก่อน clear/consumed removal ตรวจ occupancy รวมชิ้นที่พักไว้ แล้ว transfer ด้วยเอกสารที่เปิดอยู่ ไม่เปิดซ้ำและไม่ compact retained; คง validation/conservation/retry limits/CSV sync เดิม
+- ไฟล์: mix-normal.js, tests/save-recovery-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ planner ปกติ/copy/save/CSV schemas หรือ mix-l007.js; hash ของ L007 เปลี่ยนระหว่างทำงานจากนอก scope นี้ คงเนื้อหาที่พบไว้
+- ผ่าน Normal 133 checks, recovery 5 scenarios รวม original next-plan preservation, ascending Donor และ same-source different ref_slot, resume-tests/csv-detail-tests/save-eps-log-tests ทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/NAS จริง ดู ISSUE-NORMAL-RECOVERY-PLAN-FIRST
+
+## 2026-12-29 — กำหนดให้ agent งดทดสอบจนกว่าผู้ใช้สั่ง
+
+- เพิ่มข้อกำหนดใน AGENTS.md ห้ามรันการทดสอบจนกว่าผู้ใช้สั่งอย่างชัดเจน และให้ทดสอบเฉพาะขอบเขตที่สั่ง เพื่อให้ agent ที่ทำงานต่อปฏิบัติตามความต้องการผู้ใช้
+- ไฟล์: AGENTS.md, CHANGELOG.md, HANDOFF.md; ไม่แก้โค้ดหรือไฟล์ทดสอบ และไม่ได้รันการทดสอบตามคำสั่งผู้ใช้
+
+## 2026-12-29 — Normal Plan เพิ่ม ref_slot และเปลี่ยน slot เป็น MIX_slot
+
+- Plan CSV ใช้ MIX_filename/MIX_slot/ref_filename/ref_slot/role; csvPlanReport เพิ่ม source_slot จาก state r[9] โดยตรง ส่วน destination slot ยัง r[1] เดิม; Receiver/Donor มี ref_slot ต้นฉบับ และ Empty ว่าง
+- เปลี่ยนเฉพาะ header สองจุด (Scan/CSV sync ระหว่าง Mix/recovery) และ report projection ไม่แก้ planner/state/detail/transfer/copy/save หรือ L007
+- ไฟล์: mix-normal.js, tests/normal-tests.js, tests/save-recovery-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ไฟล์งานหรือรายงานเก่าบนดิสก์ผู้ใช้
+- Normal ผ่าน 133 checks, save-recovery-tests ผ่าน throw/zero/persistent รวม source frame ตรง state และต่างจาก destination หลัง recovery, csv-detail-tests ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/Excel/NAS จริง ดู ISSUE-NORMAL-PLAN-REF-SLOT
+
+## 2026-12-28 — วิเคราะห์ SAVE_EPS 8700 จาก log รอบ local ทั้งต้นทางและปลายทาง
+
+- Run 1798448821176 ล้มแผ่น 02 เวลา 16:09:42 ที่ saveAs บรรทัด 1124; diagnostics ทำงานจริงได้ number=8700 และ OutputExists=false ขณะเกิดเหตุ; CSV_COMMIT ผ่านก่อน/หลังล้ม แผ่น 01 save ผ่าน และ Saved EPS=1
+- ทั้ง Source/Destination เป็น C: แสดงว่าอาการเกิดได้โดยไม่ใช้ NAS; ยังไม่ยืนยันต้นเหตุ Illustrator และรอบนี้ไม่ใช่หลักฐานการ resume/backup ดู ISSUE-NORMAL-SAVE-CANCELLED
+- ตรวจรายงาน Adobe เรื่อง background saving ที่แก้ใน 26.1.0 เพื่อใช้ถามเวอร์ชัน/preferences ต่อ ไม่ยืนยันว่าเป็นสาเหตุ; เปลี่ยนเฉพาะ HANDOFF.md/CHANGELOG.md/TROUBLESHOOTING.md ไม่แก้โค้ด ไม่รัน tests หรือเปิด EPS ตามข้อจำกัดผู้ใช้
+
+## 2026-12-28 — ต่อแผนเดิมและ recovery อัตโนมัติทั้ง Normal/L007
+
+- เพิ่ม panel แผนงานใน ScriptUI คง Scan/Mix แยก: ต่อแผนเดิมเปิด Mix เมื่อมีงานค้างที่ตรวจแผนได้; เริ่มแผนใหม่เปิด Scan และสำรอง CSV เก่าของโหมดนั้นก่อน คง Auto Mix ของ Normal
+- loadPlan รับสถานะ pending/completed และคำนวณ done รายแผ่น; ข้ามแผ่นสำเร็จโดยไม่ตรวจ EPS ตามผู้ใช้ระบุ ทำ pending ใหม่ทั้งแผ่นจาก mapping/Plan ID/เลข output เดิม; ตรวจ source size/mtime ที่จำเป็นก่อนทำต่อ ถ้าเปลี่ยนหยุด ไม่ Scan ใหม่เอง
+- recovery ใช้ authoritative CSV ก่อน แล้ว fallback .bak ที่ตรวจผ่าน; .tmp ไม่เป็นแผน; archive เก็บ state/detail/Plan และ companion files หรือ EPS ที่ล้มใน hidden backup แยกรอบ รักษา subfolder ตรวจสำเนาก่อนลบและพยายาม rollback เมื่อย้ายไม่ครบ; .bak ที่กู้เก็บ root จน rename คืนสำเร็จ ดู ISSUE-RESUME-AUTO
+- ใช้ Windows Script Host helper ชั่วคราวเพื่อซ่อน folder; ถ้า helper ล้ม/timeout หยุดก่อนย้ายต้นฉบับ ไม่เปลี่ยน config/version/schema, planner/transfer/saveAs หรือแก้งานค้างอื่น
+- ไฟล์: mix-normal.js, mix-l007.js, tests/resume-tests.js, tests/resume-mock.js, tests/normal-tests.js, README.md, HANDOFF.md, TROUBLESHOOTING.md, CHANGELOG.md; คงการแก้ไขเดิมและ version-history.txt
+- ก่อนคำสั่งหยุดทดสอบ: resume-tests ผ่านทั้งสองโมดูล, Normal regression ผ่าน 133 checks; ชุด CSV และ SAVE_EPS diagnostics ผ่านทั้งสองโมดูลก่อนเพิ่ม recovery ชุดท้าย; ทดลอง hidden helper จริงใน sandbox ถูก Access denied จาก cscript จากนั้นหยุด tests ตามผู้ใช้ ไม่รันเพิ่ม/ไม่ทดสอบ Illustrator/ScriptUI/NAS จริงและไม่เผยแพร่
+
+## 2026-12-28 — เพิ่มรายละเอียด error เฉพาะ SAVE_EPS
+
+- เพิ่มเงื่อนไขใน stage catch ของ mix-normal.js/mix-l007.js เฉพาะ SAVE_EPS: log SAVE_EPS_ERROR แยก fields name/number/message/description/line/fileName/stack ที่อ่านได้ พร้อม OutputExists และ OutputBytes เมื่อมีไฟล์ ลง debug/master
+- แต่ละการอ่าน/เขียน diagnostics มี guard และ throw error object เดิม; ไม่เปลี่ยน saveAs/options/Scan/CSV/cleanup/retry/version หรือแก้งานค้างอื่น ดู ISSUE-NORMAL-SAVE-CANCELLED
+- เพิ่ม tests/save-eps-log-tests.js; ผ่านทั้งสองโมดูลรวม inaccessible getters/metadata, log failure, code 0, output 0 ไบต์/ไม่มี output, success/other stages ไม่มี diagnostics; node tests/a1-dev-tests.js --csv-mix ผ่าน 133 checks; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/NAS จริง
+- ไฟล์รอบนี้: mix-normal.js, mix-l007.js, tests/save-eps-log-tests.js, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; คงการแก้ไขเดิมทั้งหมด ไม่เผยแพร่
+
+## 2026-12-28 — วิเคราะห์ log v0.2.2: SAVE_EPS ยังล้มเมื่อ Destination เป็น local
+
+- อ่าน Pasted text.txt ของ Mix run 1798443043203: E-MIXED-01 save ผ่าน แต่ B-MIXED-02 ล้ม the operation was cancelled ที่ saveAs บรรทัด 966 เวลา 14:33:25; CSV_COMMIT ก่อนและหลังล้มผ่านทั้งหมดในข้อความที่แนบ
+- ยืนยันว่าอาการเกิดได้เมื่อปลายทางเป็น C: จึงยังแก้ไม่ได้ด้วยการย้าย Destination ออกจาก NAS; source ยังอยู่ V: และยังไม่ทราบเหตุภายใน Illustrator ดู ISSUE-NORMAL-SAVE-CANCELLED
+- เปลี่ยนเฉพาะ HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้โค้ด/ไฟล์งาน/งานค้างอื่น ไม่รัน tests/Illustrator หรืออ่าน output รอบใหม่; ตรวจ scoped diff --check
+
+## 2026-12-28 — Normal ย่อ detail เหลือ 5 คอลัมน์และเก็บ mapping ใน state
+
+- run เปลี่ยน internal store.detail ไป MiXXX_state.csv โดยคง schema 14 คอลัมน์และ validation/external-edit/recovery guards เดิม; เพิ่ม store.view ชี้ MiXXX_detail.csv สำหรับอ่านอย่างเดียว ต้อง Scan ใหม่เมื่ออัปเดต ไม่ย้ายหรือลบ CSV ผู้ใช้เอง
+- csvCommit หลัง commit state สร้าง view เฉพาะ output rows เป็น MIX_filename/slot/OID/status/update_time ใช้ชื่อ output ไม่รวม path, slot จริง, OID/status/time เดียวกับ state; reuse csvReplace พร้อม header 5 คอลัมน์และ BOM
+- ไม่เปลี่ยน planner/transfer/copy/save/Auto Mix/Plan snapshot; public detail ไม่ใช้เป็น input และการแก้ report ไม่แก้แผน; state มีข้อมูลเต็มสำหรับ Mix
+- ถ้าเขียน view ไม่สำเร็จให้หยุดและแจ้ง error แบบเดิม state อาจ commit แล้วแต่ view ยังเก่า; lock guard รักษา view เดิมและ cleanup temp ตามเดิม ไม่เพิ่ม transaction/retry
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แก้ L007/version-history/ไฟล์งานจริง
+- node tests/a1-dev-tests.js --csv-mix ผ่าน 133 checks รวม projection/status/leading-zero/legacy Scan requirement/view lock และ regressions; node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/Excel/NAS จริง ดู ISSUE-NORMAL-SIMPLE-DETAIL
+
+## 2026-12-28 — Normal เพิ่ม MiXXX_Plan-[Scan run id].csv สำหรับเปิดอ่านแผน
+
+- หลัง Scan วางแผนและ csvCommit สำเร็จ สร้างรายงานใน Destination ชื่อ MiXXX_Plan-[planId].csv มี MIX_filename/slot/ref_filename/role; ใช้ output rows เดียวกับ detail และ target จาก plan ไม่วางแผนซ้ำ
+- ใช้ full native paths/slot จริงเริ่ม 1; retained และ full copy เป็น Receiver, incoming เป็น Donor, ช่องว่างเป็น Empty และ ref ว่าง; Mix ไม่อ่านหรือแก้รายงาน
+- csvText/csvReplace ใน Normal รับ optional header เพื่อใช้ writer/quoting/temp-backup/lock handling เดิมกับรายงาน 4 คอลัมน์ เพิ่ม BOM เฉพาะรายงานเพื่อเปิดไทยใน Excel; callers เดิมยังใช้ detail header/format เดิม
+- WRITE_PLAN_CSV stage เขียน debug/master; report failure หยุด Scan และไม่เริ่ม Auto Mix แต่ detail อาจ commit ไปแล้ว; ไม่เปลี่ยน planner/schema detail/copy/save/config หรือ L007
+- ไฟล์: mix-normal.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; node tests/a1-dev-tests.js --csv-mix ผ่าน 125 checks และ tests/csv-detail-tests.js ผ่านทั้งสองโมดูล; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/Excel/NAS จริง ดู ISSUE-NORMAL-READABLE-PLAN
+
+## 2026-12-28 — CSV ถูกล็อกแล้วหยุดอย่างปลอดภัยโดยไม่ทิ้ง temp ที่ cleanup ได้
+
+- แก้ csvReplace ของ Normal/L007 ให้ cleanup เฉพาะ .tmp ที่สร้างใน attempt ปัจจุบันเมื่อ CSV เดิมปลอดภัย/ไม่มี backup รอกู้; คง rollback และ pre-existing .tmp/.bak guards ไม่ลบหลักฐาน recovery หรือ output EPS
+- เพิ่ม File.error/คำแนะนำปิด CSV เมื่อ rename ไม่สำเร็จ และ CSV_COMMIT START/PASS/FAIL ผ่าน stage เดิมสำหรับ Scan/Mix; ไม่เพิ่มการห้ามเปิดไฟล์จากภายนอก, retry/resume, dependency หรือเปลี่ยน schema/planner/transfer/save options ดู ISSUE-CSV-LOCK-TEMP
+- ไฟล์: mix-normal.js, mix-l007.js, tests/csv-detail-tests.js, tests/normal-tests.js, README.md, HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md; ไม่แตะ version-history.txt ที่มีงานเดิม
+- node tests/csv-detail-tests.js ผ่านทั้งสองโมดูล ครอบคลุม lock/write/install/rollback/cleanup failures, เก็บไฟล์ recovery เดิมและ log CSV; node tests/a1-dev-tests.js --csv-mix ผ่าน 117 checks รวม lock หลัง EPS save; scoped diff --check ผ่าน ยังไม่ทดสอบ Illustrator/Excel/NAS จริงและไม่เผยแพร่
+
+## 2026-12-28 — Review ช่องว่าง log ของ Scan และ Mix
+
+- ตรวจทั้ง Normal/L007 และ callers/tests เพื่อจัดลำดับ error/save diagnostics, CSV stages, การเปิด log ก่อนอ่าน CSV, layer stages, Scan skip/mismatch และเหตุผลปฏิเสธ CSV plan ดู ISSUE-LOG-DIAGNOSTICS
+- เปลี่ยนเฉพาะ HANDOFF.md, CHANGELOG.md, TROUBLESHOOTING.md เพื่อส่งต่อข้อเสนอ ไม่แก้ production/tests/CSV/EPS/version-history.txt; static review เท่านั้น ไม่รัน tests/Illustrator/NAS รอบนี้
+- ตรวจ scoped git diff --check หลังปรับเอกสาร; ปัญหา SAVE_EPS cancelled เดิมยังไม่แก้ และข้อเสนอ log ยังไม่ได้ implement
+
+## 2026-12-28 — วิเคราะห์ Normal SAVE_EPS cancelled จาก log และ CSV จริง
+
+- ตรวจ Scan/Mix runs 1798435899310/1798435929853 และ MiXXX_detail.csv ที่ผู้ใช้ระบุ: Scan สำเร็จ 45 ชิ้น/3 outputs แต่ Mix แผ่น 2 ล้มที่ saveAs ด้วย the operation was cancelled; failed 16 แถวเป็นผลจาก catch ของแผ่นเดียว ไม่ใช่ 16 errors
+- อ่านขนาดปลายทางจริง: แผ่น 1 = 12,729,790 ไบต์, แผ่น 2 = 0 ไบต์, ยังไม่มีแผ่น 3; เทียบ mix-normal.js run/csvStatus/loadPlan แล้ว ยังยืนยันสาเหตุภายใน Illustrator ไม่ได้และยังไม่ทดลอง save ซ้ำ
+- เปลี่ยนเฉพาะ TROUBLESHOOTING.md, HANDOFF.md, CHANGELOG.md เพื่อเก็บผลวิเคราะห์/ข้อจำกัด/ขั้นต่อไป ดู ISSUE-NORMAL-SAVE-CANCELLED; ไม่แก้ production, CSV, EPS หรือ version-history.txt ที่มีงานเดิม
+- การตรวจ: อ่าน log/CSV และ metadata output จริง; ตรวจ scoped git diff --check หลังแก้เอกสาร ไม่มีการรัน tests หรือเปิด EPS ใน Illustrator
+
 ## 2026-12-26 — Normal copy ไฟล์เต็มก่อน แล้วเติมไฟล์งานมากจากไฟล์งานน้อย
 
 - เปลี่ยน production เฉพาะ planConsolidation และ comment จุดเรียก: แยก full outputs ไว้ก่อน, เรียง index ของ partial inputs ตาม used count มาก→น้อย แล้วใช้หัวรายการเป็น target/ท้ายรายการเป็นผู้ส่ง; ไม่ sort/mutate sheets หรือ used ของต้นฉบับ

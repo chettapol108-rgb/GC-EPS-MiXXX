@@ -18,8 +18,8 @@
     buttons.alignment = ["fill", "top"];
     buttons.alignChildren = ["fill", "top"];
     var mode = null;
-    buttons.add("button", undefined, " MIX งานปกติ ").onClick = function () {
-        mode = { folder: "Normal", script: "mix-normal.js", label: " MIX งานปกติ " };
+    buttons.add("button", undefined, " MIX | Regular ").onClick = function () {
+        mode = { folder: "Normal", script: "mix-normal.js", label: " MIX | Regular " };
         dialog.close(1);
     };
     buttons.add("button", undefined, " 👁 |  L007  |").onClick = function () {

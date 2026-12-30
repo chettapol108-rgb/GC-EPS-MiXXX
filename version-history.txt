@@ -1,5 +1,35 @@
 GC-EPS MiXXX
-บันทึกเวอร์ชันของ GC-AutoCapture
+บันทึกเวอร์ชันของ GC-EPS MiXXX
+
+Dec 30, 2026
+
+v0.2.5 - L007
++Changed: Logic โปรแกรม ลดการวนอ่าน object ซ้ำในขั้นตอน Mix
+
+
+v0.3.1 - Normal
++Added: convert colors to CMYK before save the EPS
+
+.
+==========================================
+Dec 29, 2026
+
+v0.3.0 - Normal 
++Fixed: ERROR `more than 27 colors` Retry Fail EPS ในตอนสุดท้ายของแผนใหม่ [ทำงานอัติโนมัติ]
++Added: เพิ่มการดำเนินการตามแผนเดิมแบบ Manual
+
+
+.
+==========================================
+
+Dec 28, 2026
+
+v0.2.5 - Normal 
++Change: log ละเอียดขึ้นหากบันทึกไฟล์ Mix ไม่สำเร็จ
++Added: MiXXX_Plan-[run id].csv ใช้เปิดอ่านแผนการรวมชิ้นงาน
+
+.
+==========================================
 
 Dec 26, 2026
 
